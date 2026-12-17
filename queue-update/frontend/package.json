@@ -1,7 +1,7 @@
 {
   "name": "cs2-insight-agent",
   "private": true,
-  "version": "2.8.5-atelier.40",
+  "version": "2.8.5-atelier.41",
   "packageManager": "pnpm@12.14.0",
   "type": "module",
   "scripts": {

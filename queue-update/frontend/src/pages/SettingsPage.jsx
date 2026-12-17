@@ -1098,7 +1098,7 @@ export default function SettingsPage() {
                     description={`${t("settings.labelUpdateRepo")}：pujipurnamaningrum349-netizen/Replay-Atelier`}
                   >
                     <span className="rounded-md border border-cs2-border-subtle bg-cs2-bg-input px-2.5 py-1 font-mono text-xs text-cs2-text-primary">
-                      v{typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? __APP_VERSION__ : "2.8.5-atelier.40"}
+                      v{typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? __APP_VERSION__ : "2.8.5-atelier.41"}
                     </span>
                   </SettingsRow>
                   <SettingsRow

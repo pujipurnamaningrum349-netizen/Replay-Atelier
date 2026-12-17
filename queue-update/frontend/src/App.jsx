@@ -1484,18 +1484,13 @@ export default function App() {
   const openUpdateModal = useCallback(() => {
     const st = String(updateInfo?.status || "");
     if (st === "available" || st === "downloading" || st === "downloaded") {
-      setUpdateModalManual(false);
-      setUpdateModalOpen(true);
-      return;
-    }
-    if (updateInfo?.update_available) {
-      setUpdateInfo((prev) => (prev ? { ...prev, status: "available" } : prev));
+      updateModalDismissedRef.current = false;
       setUpdateModalManual(false);
       setUpdateModalOpen(true);
       return;
     }
     void fetchUpdateInfo({ manual: true });
-  }, [updateInfo?.status, updateInfo?.update_available, fetchUpdateInfo]);
+  }, [updateInfo?.status, fetchUpdateInfo]);
 
   useEffect(() => {
     return () => {

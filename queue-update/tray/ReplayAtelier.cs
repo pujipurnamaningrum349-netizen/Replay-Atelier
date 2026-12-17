@@ -20,8 +20,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("众神之父赐予我视野")]
 [assembly: System.Reflection.AssemblyProduct("众神之父赐予我视野")]
-[assembly: System.Reflection.AssemblyVersion("2.8.5.40")]
-[assembly: System.Reflection.AssemblyFileVersion("2.8.5.40")]
+[assembly: System.Reflection.AssemblyVersion("2.8.5.41")]
+[assembly: System.Reflection.AssemblyFileVersion("2.8.5.41")]
 
 internal sealed class SchoolSplash : Panel
 {

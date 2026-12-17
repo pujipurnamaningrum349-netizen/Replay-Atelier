@@ -28,12 +28,29 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
   const [connState, setConnState] = useState(null);
   const [connTesting, setConnTesting] = useState(false);
 
+  const [probe, setProbe] = useState(0);
+  const repo = String(info?.update_repo || "pujipurnamaningrum349-netizen/Replay-Atelier");
+  const repoUrl = "https://github.com/" + repo;
   useEffect(() => {
-    if (!open) {
-      setConnState(null);
-      setConnTesting(false);
-    }
-  }, [open]);
+    if (!open) return;
+    const controller = new AbortController();
+    setConnState(null);
+    setConnTesting(true);
+    API.get("/app/update/test-connection", { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setConnState(data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setConnState({
+          ok: false, repo, repo_url: repoUrl,
+          direct_error: String(error?.response?.data?.detail || error?.message || error),
+        });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setConnTesting(false);
+      });
+    return () => controller.abort();
+  }, [open, repo, repoUrl, probe]);
 
   if (!open || !info) return null;
 
@@ -42,8 +59,6 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
   const latest = info.latest_version ? String(info.latest_version) : "";
   const current = info.current_version ? String(info.current_version) : "";
   const notes = String(info.release_notes || "").trim();
-  const repo = String(info.update_repo || "pujipurnamaningrum349-netizen/Replay-Atelier");
-  const repoUrl = `https://github.com/${repo}`;
   const mirror = info.update_via_mirror ? String(info.update_via_mirror) : "";
   const releaseUrl = info.release_url ? String(info.release_url) : `${repoUrl}/releases`;
   const updateMode = normalizeUpdateMode(info.update_mode);
@@ -57,23 +72,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
   const isDownloading = status === "downloading" || status === "downloaded";
   const forceLocked = isForce && (isAvailable || isDownloading);
 
-  const handleTestConnection = async () => {
-    if (connTesting) return;
-    setConnTesting(true);
-    try {
-      const { data } = await API.get("/app/update/test-connection");
-      setConnState(data);
-    } catch (error) {
-      setConnState({
-        ok: false,
-        repo,
-        repo_url: repoUrl,
-        direct_error: String(error?.response?.data?.detail || error?.message || error),
-      });
-    } finally {
-      setConnTesting(false);
-    }
-  };
+  const handleTestConnection = () => setProbe((value) => value + 1);
 
   let body = null;
   if (err || status === "error") {
@@ -162,7 +161,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
         if (forceLocked) e.stopPropagation();
       }}
     >
-      <div className="max-h-[85vh] w-full max-w-xl overflow-hidden rounded-2xl border border-cs2-border bg-cs2-bg-card shadow-[var(--cs2-shadow-lg)]">
+      <div className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-cs2-border bg-cs2-bg-card shadow-[var(--cs2-shadow-lg)]">
         <div className="flex items-start justify-between gap-3 border-b border-cs2-border-subtle bg-cs2-bg-elevated/60 px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cs2-orange/30 bg-cs2-orange/15 text-cs2-orange">
@@ -177,7 +176,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
                 {title || t("dialog.updateTitle")}
               </h2>
               <p className="mt-0.5 truncate text-[11px] text-cs2-text-muted">
-                {t("dialog.updateViaGithub", { repo })}
+                GitHub Releases
                 {mirror ? ` · ${t("dialog.updateViaMirror")}${mirror}` : ""}
               </p>
             </div>

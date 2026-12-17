@@ -662,7 +662,17 @@ def _run_download_worker(urls: list[str], target_path: Path, version: str, diges
                 if _download_cancel.is_set():
                     return
                 size = expected_size
-                part_path.replace(target_path)
+                # Windows may briefly hold the existing EXE open while inspecting it.
+                for attempt in range(8):
+                    if _download_cancel.is_set():
+                        return
+                    try:
+                        part_path.replace(target_path)
+                        break
+                    except PermissionError:
+                        if attempt == 7:
+                            raise
+                        time.sleep(0.15 * (attempt + 1))
                 with _download_lock:
                     _download_state.update({
                         "status": "downloaded",
@@ -706,8 +716,8 @@ def start_update_download(*, force_refresh: bool = False) -> dict[str, Any]:
 
 
 def _start_download(force_refresh: bool) -> dict[str, Any]:
-    global _worker
     """Start downloading the latest GitHub Release installer in the background."""
+    global _worker
     with _download_lock:
         if _download_state["status"] == "downloading":
             return dict(_download_state)
