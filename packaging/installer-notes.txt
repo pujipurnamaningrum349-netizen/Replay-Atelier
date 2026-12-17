@@ -1,0 +1,7 @@
+﻿回放工坊 (Replay Atelier) 安装说明
+======================================
+
+1. 本安装包为 Windows x64 完整桌面版，内置 Python 运行环境、FFmpeg、HLAE 与 Source2Viewer。
+2. 覆盖安装或从软件内自动更新时，会自动保留安装目录下 local-data 中的全部个人录像、Demo 数据库与导出视频。
+3. 软件每次启动会在后台自动连接 GitHub 仓库检查新版本，发现更新时可一键下载安装包并自动升级重启。
+4. 仓库地址：https://github.com/pujipurnamaningrum349-netizen/Replay-Atelier

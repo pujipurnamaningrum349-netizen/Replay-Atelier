@@ -1,0 +1,161 @@
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import API from "../../api/api";
+import { useRecordingQueue } from "../../stores/recordingQueueStore";
+import { useRecordingPreferences } from "../../stores/recordingPreferences";
+import { useRecordingSessionController } from "./useRecordingSessionController.js";
+
+vi.mock("../../api/api", () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../../utils/recordingBatch", () => ({
+  buildRecordingQueueRequestsFromQueue: (queue) => queue.map((item) => ({
+    request_id: item.id, source_ref: { queue_item_id: item.id },
+    demo: { demo_path: `/${item.id}.dem`, demo_filename: `${item.id}.dem` },
+  })),
+  applySessionObsTransitionToRequests: (requests) => requests,
+}));
+
+describe("recording queue result persistence", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useRecordingQueue.setState({queue: []});
+    useRecordingPreferences.setState({autoNext:true, showFps:false});
+    API.get.mockResolvedValue({ data: { restore_required: false } });
+    API.post.mockImplementation(async (url) => ({
+      data: url === "/obs/config-check" ? { connected: true } : [],
+    }));
+  });
+
+  it.each(["continue", "failed", "paused", "recovery", "missing", "network"])("handles waiting clips during %s", async scenario => {
+    const queue = [{id:"A"}];
+    useRecordingQueue.setState({queue});
+    useRecordingPreferences.setState({showFps:true});
+    const options = {queue, t:key=>key, setProgressText:vi.fn(), setQueueDrawerOpen:vi.fn(), uploadedDemos:[],parsedMatches:[],demoLibraryItems:[]};
+    const {result} = renderHook(()=>useRecordingSessionController(options));
+    const sent = [];
+    API.post.mockImplementation(async (_,body)=>{
+      const id = body.requests[0].request_id;
+      sent.push(id);
+      expect(body.show_fps).toBe(true);
+      expect(useRecordingQueue.getState().queue).toEqual([]);
+      if (id === "A") {
+        useRecordingQueue.setState({queue:[{id:"B"}]});
+        if (scenario==="paused") useRecordingPreferences.setState({autoNext:false});
+        if (scenario==="network") throw new Error("offline");
+      }
+      return {data:scenario==="missing"?[]:[{request_id:id,success:scenario!=="failed",
+        recovery:{player_config_restore_state:scenario==="recovery"?"unverified":"restored"}}]};
+    });
+    await act(async()=>{await result.current.handleWarmupConfirm({}, {engine:"hlae",fps:120});});
+    const retry = ["failed","network","missing"].includes(scenario);
+    expect(sent).toEqual(scenario==="continue"?["A","B"]:["A"]);
+    expect(useRecordingQueue.getState().queue.map(q=>q.id)).toEqual(scenario==="continue"?[]:retry?["A","B"]:["B"]);
+    expect(result.current.notice.outcome).toBe(["paused","continue"].includes(scenario)?"success":"failure");
+    expect(result.current.batchRecording).toBe(false);
+  });
+
+  it("keeps the queue when recording completed but library registration failed", async () => {
+    const failed = {
+      request_id: "demo-a", success: false, output_path: "finished.mp4",
+      error: "Recording finished, but saving it to the library failed",
+    };
+    API.post.mockImplementation(async (url) => ({
+      data: url === "/obs/config-check" ? { connected: true } : [failed],
+    }));
+    const options = {
+      t: (key) => key, setProgressText: vi.fn(), setQueueDrawerOpen: vi.fn(),
+      queue: [{ id: "demo-a" }], clearQueue: vi.fn(), obsConfig: {},
+      uploadedDemos: [], parsedMatches: {}, demoLibraryItems: [],
+    };
+    const { result } = renderHook(() => useRecordingSessionController(options));
+    await act(async () => { await result.current.openBatchWarmup(); });
+    await act(async () => { await result.current.handleWarmupConfirm({ experimental_pov_enabled: false }); });
+    expect(options.clearQueue).not.toHaveBeenCalled();
+    expect(result.current.batchRecording).toBe(false);
+  });
+
+  it("uses the saved one-click OBS connection for Atelier queue preflight and recording", async () => {
+    vi.stubGlobal("__APP_VERSION__", "2.8.5-atelier.6");
+    try {
+      API.get.mockImplementation(async url => ({ data: url === "/obs-config/status" ? {
+        obs_connected:true, scene:{dedicated_scene_exists:true,capture_source_exists:true,source_fit_to_canvas:true},
+        recording:{output_mode:"Simple",encoder:"nvenc",format:"hybrid_mp4"}
+      } : { restore_required:false } }));
+      API.post.mockImplementation(async (url) => ({
+        data: url === "/obs/connect" ? { connected: true } : [],
+      }));
+      const options = {
+        t: (key) => key, setProgressText: vi.fn(), setQueueDrawerOpen: vi.fn(),
+        queue: [{ id: "demo-a" }], clearQueue: vi.fn(),
+        obsConfig: { host: "localhost", port: 4444 },
+        uploadedDemos: [], parsedMatches: [], demoLibraryItems: [],
+      };
+      const { result } = renderHook(() => useRecordingSessionController(options));
+      await act(async () => { await result.current.openBatchWarmup({ engine: "obs", frameLayout: "stretch_4_3" }); });
+      expect(API.post).toHaveBeenCalledWith("/obs/connect",undefined,expect.objectContaining({ signal:expect.any(AbortSignal) }));
+      expect(result.current.recordWarmupOpen).toBe(true);
+      await act(async () => { await result.current.handleWarmupConfirm({ experimental_pov_enabled: false }); });
+      const recording = API.post.mock.calls.find(([url]) => url === "recording/queue");
+      expect(recording?.[1]).not.toHaveProperty("obs");
+      expect(recording?.[1]).toHaveProperty("frame_layout", "stretch_4_3");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("sends queued clips to HLAE with the selected FPS without connecting to OBS", async () => {
+    vi.stubGlobal("__APP_VERSION__", "2.8.5-atelier.7");
+    try {
+      const options = {
+        t: (key) => key, setProgressText: vi.fn(), setQueueDrawerOpen: vi.fn(),
+        queue: [{ id: "demo-a" }], clearQueue: vi.fn(), obsConfig: {},
+        uploadedDemos: [], parsedMatches: [], demoLibraryItems: [],
+      };
+      const { result } = renderHook(() => useRecordingSessionController(options));
+      await act(async () => { await result.current.openBatchWarmup({ engine: "hlae", fps: 144, frameLayout: "stretch_4_3" }); });
+
+      expect(API.post).toHaveBeenCalledTimes(1);
+      expect(API.post).toHaveBeenCalledWith("recording/queue/hlae", {
+        fps: 144,
+        frame_layout: "stretch_4_3",
+        requests: [expect.objectContaining({ request_id: "demo-a" })],
+      }, { timeout: 0 });
+      expect(result.current.recordWarmupOpen).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports HLAE during capture and abort, then clears the active engine", async () => {
+    vi.stubGlobal("__APP_VERSION__", "2.8.5-atelier.18");
+    try {
+      let resolveRecording;
+      const reply = new Promise((resolve) => { resolveRecording = resolve; });
+      API.post.mockImplementation((url) => {
+        if (url === "recording/queue/hlae") return reply;
+        return Promise.resolve({ data: { status: "aborting" } });
+      });
+      const options = {
+        t: (key) => key, setProgressText: vi.fn(), setQueueDrawerOpen: vi.fn(),
+        queue: [{ id: "demo-a" }], clearQueue: vi.fn(), obsConfig: {},
+        uploadedDemos: [], parsedMatches: [], demoLibraryItems: [],
+      };
+      const { result } = renderHook(() => useRecordingSessionController(options));
+      let running;
+      await act(async () => { running = result.current.openBatchWarmup({ engine: "hlae", fps: 120 }); });
+      expect(result.current.recordingEngine).toBe("hlae");
+      expect(result.current.batchRecording).toBe(true);
+      await act(async () => { await result.current.handleAbortBatchRecording(); });
+      expect(options.setProgressText).toHaveBeenCalledWith("app.abortingHlaeRecording", { loading: true });
+      expect(API.post.mock.calls.map(([url]) => url)).toEqual(["recording/queue/hlae", "recording/abort"]);
+      await act(async () => {
+        resolveRecording({ data: [{ request_id: "demo-a", success: false, error: "aborted" }] });
+        await running;
+      });
+      expect(result.current.recordingEngine).toBeNull();
+      expect(result.current.recordingResults[0].recording_engine).toBe("hlae");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+});

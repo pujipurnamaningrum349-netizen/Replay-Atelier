@@ -1,0 +1,46 @@
+# Personal runtime data (demos, videos, local DB, credentials, logs)
+local-data/
+data/logs/
+data/cache/
+data/demo-cache/
+
+# Installer build artifacts & large third-party binary runtimes (>100MB / distributed via GitHub Releases)
+dist/
+media/
+tools/
+python/
+*.exe
+*.dll
+*.bak
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Historical QA / dev snapshots under queue-update (keep only active desktop shell & frontend source)
+queue-update/*
+!queue-update/tray/
+!queue-update/frontend/
+queue-update/tray/qa-*/
+queue-update/tray/before/
+queue-update/tray/*.exe
+queue-update/frontend/node_modules/
+queue-update/frontend/dist/
+queue-update/frontend/.vite/
+queue-update/frontend/.vitest-cache/
+
+# OS / IDE temp files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# Never publish runtime databases or personal config
+data/
+.cs2-insight-github-token
+.env*
+*.db
+*.sqlite*
+*.dem

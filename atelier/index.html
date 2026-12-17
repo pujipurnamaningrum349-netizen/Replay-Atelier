@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'">
+  <title>回放工坊</title>
+  <script src="/atelier/static/theme-init.js?v=20261215"></script>
+  <link rel="stylesheet" href="/atelier/static/studio.css?v=20261215b">
+  <link rel="stylesheet" href="/atelier/static/glass.css?v=33">
+  <script type="module" src="/atelier/static/studio.js?v=33"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-left">
+      <a class="brand" href="/atelier/" aria-label="回放工坊首页">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span>回放工坊</span>
+      </a>
+      <span class="connection" role="status" id="runtime"><i></i>连接本地引擎</span>
+    </div>
+    <nav class="tabs" aria-label="工坊工具" role="tablist">
+      <button id="tab-inspect" type="button" role="tab" data-view="inspect" aria-controls="inspect" aria-selected="true">3D 检视</button>
+      <button id="tab-capture" type="button" role="tab" data-view="capture" aria-controls="capture" aria-selected="false" tabindex="-1">HLAE 录制</button>
+      <button id="tab-game-weather" type="button" role="tab" data-view="game-weather" aria-controls="game-weather" aria-selected="false" tabindex="-1">游戏内天气</button>
+      <button id="tab-weather" type="button" role="tab" data-view="weather" aria-controls="weather" aria-selected="false" tabindex="-1">天气后期</button>
+    </nav>
+    <div class="masthead-actions">
+      <button type="button" class="theme-switch" id="theme-toggle" aria-label="切换主题">浅色</button>
+      <a class="back" href="/library">返回 Demo 工作台 <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main>
+
+    <section id="inspect" role="tabpanel" aria-labelledby="tab-inspect" class="pane">
+      <div class="page-title">
+        <div>
+          <h1>模型检视</h1>
+          <p>Studio 实时环境反射 · 导入 GLB / glTF 或检视本机 CS2 模型材质。</p>
+        </div>
+        <label class="button primary file-label">导入本地模型 <input id="model-files" type="file" accept=".glb,.gltf,.bin,.png,.jpeg,.jpg,.webp" multiple></label>
+      </div>
+      <div class="split">
+        <div class="viewport stage">
+          <canvas id="viewer" width="1200" height="760" tabindex="0" aria-label="3D 模型，方向键旋转，加号和减号缩放"></canvas>
+          <span class="stage-reticle tl" aria-hidden="true"></span>
+          <span class="stage-reticle tr" aria-hidden="true"></span>
+          <span class="stage-reticle bl" aria-hidden="true"></span>
+          <span class="stage-reticle br" aria-hidden="true"></span>
+          <div class="view-label" id="model-name">战术核心 · 示例</div>
+          <div class="view-actions">
+            <button class="button subtle" id="reset-view" type="button">重置视角</button>
+            <button class="button subtle" id="save-view" type="button">保存 PNG</button>
+          </div>
+          <p class="view-help"><span class="mouse-help">拖动旋转 · 滚轮缩放 · 方向键旋转</span><span class="touch-help">拖动旋转 · 双指缩放</span></p>
+          <div class="view-message" id="model-message" role="status" hidden></div>
+        </div>
+        <aside class="controls" aria-label="模型设置">
+          <div class="control-section">
+            <h2>光照环境</h2>
+            <div class="segmented" id="lighting" role="group" aria-label="光照环境">
+              <button type="button" data-light="studio" aria-pressed="true">展台</button>
+              <button type="button" data-light="cold" aria-pressed="false">冷光</button>
+              <button type="button" data-light="warm" aria-pressed="false">暖光</button>
+            </div>
+            <label class="slider-label" for="exposure">曝光度 <output id="exposure-value">1.05</output></label>
+            <input id="exposure" type="range" min="0.35" max="2" step="0.05" value="1.05">
+          </div>
+          <div class="control-section">
+            <h2>视口显示</h2>
+            <label class="toggle-row"><span>自动旋转</span><input type="checkbox" id="auto-rotate"></label>
+            <label class="toggle-row"><span>渐隐网格</span><input type="checkbox" id="grid-visible" checked></label>
+          </div>
+          <details class="control-section" id="installed-models">
+            <summary>本机 CS2 模型</summary>
+            <label class="slider-label" for="game-model-select">模型库</label>
+            <select class="textfield" id="game-model-select" disabled><option>正在读取模型列表</option></select>
+            <button type="button" class="button secondary" id="open-game-model" disabled>查看本机模型</button>
+            <p class="message" id="game-model-status" role="status"></p>
+          </details>
+          <div class="control-section">
+            <h2>CS 皮肤质感</h2>
+            <div class="swatches" id="finishes" role="group" aria-label="切换示例材质">
+              <button class="swatch gold" type="button" aria-pressed="true" data-finish="gold">渐变琥珀</button>
+              <button class="swatch blue" type="button" aria-pressed="false" data-finish="blue">淬火蓝钢</button>
+              <button class="swatch silver" type="button" aria-pressed="false" data-finish="silver">渐变之铬</button>
+            </div>
+          </div>
+          <div class="control-section" id="model-materials" hidden>
+            <h2>模型材质</h2>
+            <label class="slider-label" for="material-select">材质</label>
+            <select class="textfield" id="material-select"></select>
+            <label class="slider-label" for="material-color">基础色 <input type="color" id="material-color" value="#ffffff"></label>
+            <label class="slider-label" for="material-roughness">粗糙度 <output id="material-roughness-value">1.00</output></label>
+            <input type="range" id="material-roughness" min="0" max="1" step="0.01" value="1">
+            <label class="slider-label" for="material-metalness">金属度 <output id="material-metalness-value">0.00</output></label>
+            <input type="range" id="material-metalness" min="0" max="1" step="0.01" value="0">
+            <div class="inline-actions">
+              <button type="button" class="button secondary" id="reset-material">还原材质</button>
+              <button type="button" class="button primary" id="save-glb">导出 GLB</button>
+            </div>
+          </div>
+          <div class="control-section compact">
+            <p>支持 GLB 和 glTF。导入 glTF 时，请同时选择它的 .bin 文件和纹理。</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="capture" role="tabpanel" aria-labelledby="tab-capture" class="pane" hidden>
+      <div class="page-title">
+        <div><h1>HLAE 录制</h1><p>为本地 CS2 Demo 准备分段录制计划。</p></div>
+        <span class="status-marker" id="capture-tools" role="status">正在检测 HLAE 与 CS2</span>
+      </div>
+      <div class="split">
+        <form class="panel" id="capture-form">
+          <h2>录制计划</h2>
+          <div class="path-label"><label for="demo-path">Demo 文件</label><label class="button secondary file-label">选择 .dem <input id="demo-file" type="file" accept=".dem"></label></div>
+          <input class="textfield" id="demo-path" placeholder="选择文件，或粘贴完整路径">
+          <div class="two-fields">
+            <label for="capture-fps">录制帧率<select class="textfield" id="capture-fps"><option value="60">60 FPS</option><option value="120" selected>120 FPS</option><option value="144">144 FPS</option><option value="240">240 FPS</option></select></label>
+            <label for="capture-weather">游戏内天气<select class="textfield" id="capture-weather">
+              <option value="default">地图默认</option><option value="rain">雨天</option>
+              <option value="night_rain">夜间雷雨</option><option value="train_snow">Train · 降雪与覆雪</option>
+            </select></label>
+          </div>
+          <label class="capture-path" for="cs2-path">CS2 路径（可选）<input class="textfield" id="cs2-path" placeholder="使用自动检测路径"></label>
+          <fieldset class="clips">
+            <legend>片段 Tick</legend>
+            <div id="clip-rows"></div>
+            <button class="button secondary" id="add-clip" type="button">添加片段</button>
+          </fieldset>
+          <button class="button primary" type="submit" id="prepare-capture">生成录制计划</button>
+          <p class="message" role="status" id="capture-status"></p>
+        </form>
+        <div class="controls recipe">
+          <div class="control-section">
+            <h2>执行与导出</h2>
+            <p>队列录完后，自动按原录制帧率为每个片段合成 MP4。</p>
+            <div id="plan" hidden>
+              <p id="plan-weather" class="message" hidden></p>
+              <p class="path"><span>录制输出目录</span><br><code id="plan-directory"></code></p>
+              <ol id="plan-commands"></ol>
+              <button class="button primary" id="launch-game" type="button">自动录制队列</button>
+              <button class="button secondary" id="launch-manual" type="button">手动打开回放</button>
+              <button class="button subtle" id="clean-capture" type="button">清理回放临时文件</button>
+              <p class="message" id="auto-capture-status" role="status"></p>
+              <ul id="auto-capture-videos" hidden></ul>
+            </div>
+          </div>
+          <form class="control-section" id="assemble-form">
+            <h2>帧序列合成 MP4</h2>
+            <label for="frames-dir">包含帧图像的文件夹</label>
+            <input class="textfield" id="frames-dir" placeholder="粘贴输出文件夹路径" required>
+            <label for="assemble-fps">录制帧率</label>
+            <input class="textfield" id="assemble-fps" type="number" min="24" max="480" value="120" required>
+            <button type="submit" class="button secondary">合成视频</button>
+            <progress id="assemble-progress" max="100" value="0" hidden></progress>
+            <p class="message" id="assemble-status" role="status"></p>
+            <a id="assemble-result" class="button secondary" hidden download>下载 MP4</a>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section id="game-weather" role="tabpanel" aria-labelledby="tab-game-weather" class="pane" hidden>
+      <div class="page-title">
+        <div><h1>游戏内天气</h1><p>为离线 Demo 应用雨天、夜间雷雨或 Train 降雪和地面覆雪。</p></div>
+      </div>
+      <div class="split">
+        <form class="panel" id="game-weather-form">
+          <h2>回放和预设</h2>
+          <div class="path-label">
+            <label for="game-demo-path">Demo 文件</label>
+            <label class="button secondary file-label">选择 .dem <input id="game-demo-file" type="file" accept=".dem"></label>
+          </div>
+          <input class="textfield" id="game-demo-path" placeholder="选择文件，或粘贴完整路径">
+          <div class="two-fields">
+            <label for="game-preset">天气
+              <select class="textfield" id="game-preset">
+                <option value="rain">雨天</option><option value="night_rain">夜间雷雨</option>
+                <option value="train_snow">Train · 降雪与覆雪</option>
+              </select>
+            </label>
+            <label for="game-cs2-path">CS2 路径（可选）<input class="textfield" id="game-cs2-path" placeholder="使用自动检测路径"></label>
+          </div>
+          <div class="inline-actions">
+            <button class="button secondary" id="check-game-weather" type="submit">检查地图资源</button>
+            <button class="button primary" id="play-game-weather" type="button" disabled>播放离线回放</button>
+          </div>
+          <p class="message" role="status" id="game-weather-status"></p>
+        </form>
+        <aside class="controls" aria-label="天气预设范围">
+          <div class="control-section">
+            <h2>雨天与雷雨</h2>
+            <p>夜间雷雨加上夜空和间歇的闪电亮光。可用范围由本机地图版本决定。</p>
+          </div>
+          <div class="control-section">
+            <h2>Train 降雪</h2>
+            <p>在 Train 的降水区域显示雪粒子，铁轨碎石、外场路面和露天地面使用积雪材质。</p>
+          </div>
+          <div class="control-section compact">
+            <p>退出 CS2 后，回放服务会恢复临时应用的资源。闪电可在「天气后期」中添加。</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="weather" role="tabpanel" aria-labelledby="tab-weather" class="pane" hidden>
+      <div class="page-title">
+        <div><h1>天气后期</h1><p>给录好的视频添加雨、雷雨或飘雪。</p></div>
+        <label class="button primary file-label">选择视频 <input id="weather-file" type="file" accept=".mp4,.mov,.mkv,.avi,.webm,.m4v,video/*"></label>
+      </div>
+      <div class="split">
+        <div class="viewport preview">
+          <video id="weather-preview" controls playsinline hidden></video>
+          <canvas id="weather-layer" width="1200" height="760" aria-hidden="true"></canvas>
+          <div id="preview-placeholder" class="preview-placeholder">
+            <svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M7 27h26M7 7h26v23H7zM14 20l5-5 4 4 3-3 4 4M17 34h6M20 30v4"/></svg>
+            <p id="preview-instruction">选择本地视频以预览天气</p>
+          </div>
+        </div>
+        <form class="controls" id="weather-form">
+          <div class="control-section">
+            <h2>天气预设</h2>
+            <div class="segmented" id="weather-options" role="group" aria-label="天气预设">
+              <button type="button" data-weather="rain" aria-pressed="true">雨天</button>
+              <button type="button" data-weather="storm" aria-pressed="false">雷雨夜</button>
+              <button type="button" data-weather="snow" aria-pressed="false">飘雪</button>
+            </div>
+            <label class="slider-label" for="strength">强度 <output id="strength-value">80%</output></label>
+            <input id="strength" type="range" min="20" max="150" step="5" value="80">
+          </div>
+          <div class="control-section">
+            <h2>导出</h2>
+            <label for="video-path">源视频</label>
+            <input id="video-path" class="textfield" placeholder="选择视频，或粘贴完整路径">
+            <label for="weather-fps">输出帧率</label>
+            <select id="weather-fps" class="textfield">
+              <option value="0">自动 · 至少 60 FPS</option>
+              <option value="60">60 FPS</option>
+              <option value="120">120 FPS</option>
+              <option value="144">144 FPS</option>
+              <option value="240">240 FPS</option>
+            </select>
+            <button id="weather-render" type="submit" class="button primary">导出 MP4</button>
+            <button id="weather-cancel" hidden type="button" class="button subtle">取消任务</button>
+            <progress id="weather-progress" max="100" value="0" hidden></progress>
+            <p id="weather-status" class="message" role="status"></p>
+            <a id="weather-result" class="button secondary" hidden download>下载 MP4</a>
+          </div>
+          <div class="control-section compact"><p>预览用于调整强度。最终效果以导出的 MP4 为准。</p></div>
+        </form>
+      </div>
+    </section>
+  </main>
+  <footer><span>回放工坊 · 个人本地版</span><span>模型、录像与导出文件保存在本机</span></footer>
+</body>
+</html>

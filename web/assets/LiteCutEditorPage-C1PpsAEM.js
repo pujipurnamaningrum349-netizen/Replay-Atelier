@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-ByGM8W-H.js";import{t}from"./LiteCutEditorShell-B2QALSND.js";var n=e();function r(){return(0,n.jsx)(`div`,{className:`flex h-full min-h-0 flex-1 flex-col overflow-hidden`,children:(0,n.jsx)(t,{defaultInspectorTab:`clip`})})}export{r as default};

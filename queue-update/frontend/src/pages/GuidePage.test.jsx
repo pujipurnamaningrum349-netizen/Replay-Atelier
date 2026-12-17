@@ -1,0 +1,180 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import API from "../api/api";
+import { getObsConfigStatus } from "../api/obsConfigCenter";
+import { useLocaleStore } from "../i18n/localeStore.js";
+import GuidePage from "./GuidePage";
+
+const useAppShellMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../api/api", () => ({
+  default: { get: vi.fn() },
+}));
+
+vi.mock("../api/obsConfigCenter", () => ({
+  getObsConfigStatus: vi.fn(),
+}));
+
+vi.mock("../context/AppShellContext", () => ({
+  useAppShell: useAppShellMock,
+}));
+
+const staleStatus = {
+  obs_configured: false,
+  cs2_path_ok: true,
+  ffmpeg_ok: false,
+  ai_key_ok: false,
+};
+
+const freshStatus = {
+  ...staleStatus,
+  obs_configured: true,
+};
+
+function renderGuide() {
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <GuidePage />
+    </MemoryRouter>,
+  );
+}
+
+function obsSetupCard() {
+  return screen.getByText("OBS Studio").closest("article");
+}
+
+function quickCheckCalls() {
+  return API.get.mock.calls.filter(([url]) => url === "/config/quick-check").length;
+}
+
+describe("GuidePage announcements", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    useLocaleStore.setState({ locale: "zh", effectiveLocale: "zh", hydrated: true, persistenceError: null });
+    useAppShellMock.mockReturnValue({ initialQuickCheckStatus: staleStatus });
+    getObsConfigStatus.mockResolvedValue({ obs_connected: false });
+  });
+
+  test("shows server announcements above the page title", async () => {
+    useAppShellMock.mockReturnValue({
+      initialQuickCheckStatus: staleStatus,
+      announcements: [{ id: "n1", level: "info", body_zh: "新版本已发布", body_en: null, link_url: null }],
+    });
+    API.get.mockResolvedValue({ data: freshStatus });
+
+    renderGuide();
+
+    const notice = await screen.findByText("新版本已发布");
+    const title = screen.getByRole("heading", { name: "上手指南" });
+    expect(notice.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(API.get.mock.calls.some(([url]) => url === "/app/announcements")).toBe(false);
+  });
+});
+
+describe("GuidePage setup checklist refresh", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => vi.stubGlobal("__APP_VERSION__", "2.8.5-atelier.27"));
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useLocaleStore.setState({
+      locale: "zh",
+      effectiveLocale: "zh",
+      hydrated: true,
+      persistenceError: null,
+    });
+    useAppShellMock.mockReturnValue({ initialQuickCheckStatus: staleStatus });
+    getObsConfigStatus.mockResolvedValue({ obs_connected: false });
+  });
+
+  test("checks the latest status on entry and does not show a stale failure while loading", async () => {
+    let resolveQuickCheck;
+    API.get.mockReturnValue(new Promise((resolve) => {
+      resolveQuickCheck = resolve;
+    }));
+
+    renderGuide();
+
+    await waitFor(() => expect(API.get).toHaveBeenCalledWith("/config/quick-check"));
+    expect(obsSetupCard().className).toContain("bg-cs2-bg-card");
+    expect(obsSetupCard().className).not.toContain("bg-cs2-red-surface");
+
+    await act(async () => {
+      resolveQuickCheck({ data: freshStatus });
+    });
+
+    await screen.findByText("连接并检查 OBS");
+    expect(screen.queryByText("您已可以用 OBS 录制")).toBeNull();
+  });
+
+  test("checks again whenever the guide page is entered again", async () => {
+    API.get.mockResolvedValue({ data: freshStatus });
+
+    const firstVisit = renderGuide();
+    await waitFor(() => expect(quickCheckCalls()).toBe(1));
+    firstVisit.unmount();
+
+    renderGuide();
+    await waitFor(() => expect(quickCheckCalls()).toBe(2));
+  });
+
+  test("reports each method separately and leaves the optional AI key neutral", async () => {
+    API.get.mockResolvedValue({ data: { ...freshStatus, ffmpeg_ok: true, hlae_ready: true } });
+    getObsConfigStatus.mockResolvedValue({ obs_connected: true });
+    renderGuide();
+    await screen.findByText("您已可以用 HLAE 内录");
+    await screen.findByText("OBS 配置待检查");
+    expect(screen.getByText("可选").closest("li").textContent).toContain("未配置");
+    expect(screen.getByText("未配置").getAttribute("href")).toBe("/settings?tab=parse");
+    expect(screen.getAllByText("必需")).toHaveLength(2);
+    expect(screen.getAllByText("已就绪")).toHaveLength(2);
+  });
+
+  test("only marks OBS ready after its health check passes", async () => {
+    API.get.mockResolvedValue({ data: { ...freshStatus, recording_engine: "obs" } });
+    getObsConfigStatus.mockResolvedValue({ obs_connected: true,
+      scene: { dedicated_scene_exists:true, capture_source_exists:true, source_fit_to_canvas:true },
+      recording: { output_mode:"Simple", encoder:"nvenc", format:"hybrid_mp4" } });
+    renderGuide();
+    await screen.findByText("您已可以用 OBS 录制");
+    expect(obsSetupCard().textContent).toContain("当前默认");
+    expect(screen.queryByText("您已可以用 HLAE 内录")).toBeNull();
+    expect(screen.getAllByText("必需")).toHaveLength(1);
+  });
+
+  test("uses solid orange for quick-start numbers and feature icons", async () => {
+    API.get.mockResolvedValue({ data: freshStatus });
+    renderGuide();
+    await waitFor(() => expect(quickCheckCalls()).toBe(1));
+    ["1", "2", "3", "4"].forEach((step) => {
+      const marker = screen.getByText(step, { selector: "div" });
+      expect(marker.className).toContain("bg-cs2-accent");
+      expect(marker.className).toContain("text-white");
+    });
+
+    const featureSection = screen.getByText("功能入口").closest("section");
+    const featureIcons = featureSection.querySelectorAll("a > div:first-child");
+    expect(featureSection.querySelector('a[href="/generated-media"]')).toBeTruthy();
+    expect(featureIcons).toHaveLength(8);
+    featureIcons.forEach((icon) => {
+      expect(icon.className).toContain("bg-cs2-accent");
+      expect(icon.className).toContain("text-white");
+    });
+  });
+
+  test("reports Steam offline honestly and blocks ready badges when steam_running is false", async () => {
+    API.get.mockResolvedValue({ data: { ...freshStatus, ffmpeg_ok: true, hlae_ready: true, steam_running: false } });
+    getObsConfigStatus.mockResolvedValue({
+      obs_connected: true,
+      scene: { dedicated_scene_exists: true, capture_source_exists: true, source_fit_to_canvas: true },
+      recording: { output_mode: "Simple", encoder: "nvenc", format: "hybrid_mp4" },
+    });
+    renderGuide();
+    await screen.findByText("Steam 客户端");
+    expect(screen.getByText("未启动 · 重新检测")).toBeTruthy();
+    expect(screen.getAllByText("请先启动 Steam 客户端")).toHaveLength(2);
+    expect(screen.queryByText("您已可以用 HLAE 内录")).toBeNull();
+    expect(screen.queryByText("您已可以用 OBS 录制")).toBeNull();
+  });
+});

@@ -1,0 +1,35 @@
+.atelier-caption {
+  height: 41px;
+  user-select: none;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.atelier-caption > nav {
+  border: none;
+  padding-block: 0;
+  scrollbar-width: none;
+}
+.atelier-caption > nav, .atelier-caption-actions, .atelier-resize-top {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.atelier-caption-drag { min-width: 32px; }
+.atelier-caption-actions button {
+  display: grid;
+  place-items: center;
+  width: clamp(36px, 4.5vw, 46px);
+  height: 100%;
+  color: var(--cs2-text-secondary);
+  transition: background-color 120ms, color 120ms;
+}
+.atelier-caption-actions button:hover {
+  color: var(--cs2-text-primary);
+  background: var(--cs2-bg-hover);
+}
+.atelier-caption-actions [data-window-command="close"]:hover { background: #c42b1c; color: white; }
+.atelier-caption-actions button:active svg { transform: scale(.9); }
+.atelier-resize-top { position: absolute; inset: 0 0 auto; height: 4px; cursor: ns-resize; }
+@media (max-width: 850px) {
+  .atelier-caption > nav { padding-inline: 8px; gap: 4px; }
+  .atelier-caption > nav button { padding-inline: 7px; }
+}

@@ -1,0 +1,651 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import API, { getDemosStreamUrl } from "../../api/api";
+import {
+  demoBatchFailureMessage,
+  normalizeDemoBatchFailures,
+} from "../../utils/demoBatchFailures";
+import { applyDemoAnalysisView, resetDemoAnalysisDefaultView } from "../demo-analysis/state/analysisSession";
+import { resolveAnalysisPlayerKey } from "../../utils/recordAgain";
+import {
+  buildLoadedLibraryDemo,
+  prepareLibraryAnalysisHandoff,
+} from "./analysisHandoff";
+import { appendLibraryFilterParams, DEFAULT_ADVANCED_FILTERS, hasActiveLibraryFilters } from "./libraryFilters";
+
+export function useDemoLibraryController({
+  t,
+  navigate,
+  setProgressText,
+  startupInitDone,
+  localSteamId,
+  libraryAccounts,
+  libraryVisit,
+  analysis,
+}) {
+  const {
+    autoParseLoadedDemosRef,
+    setUploadedDemos,
+    setParsedMatches,
+    setCurrentMatchIndex,
+    setSelectedPlayers,
+    setActivePlayerTabs,
+    setFreezeToDeathRoundsByMatch,
+    setSelectedClientClipUids,
+  } = analysis;
+
+  const [demoLibraryItems, setDemoLibraryItems] = useState([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryScanning, setLibraryScanning] = useState(false);
+  const [libraryLoadingOverlay, setLibraryLoadingOverlay] = useState(false);
+  const [libraryLoadingText, setLibraryLoadingText] = useState("");
+  const [libraryPage, setLibraryPage] = useState(1);
+  const libraryPageRef = useRef(1);
+  const loadingSelectedDemos = useRef(false);
+  const [libraryHasNextPage, setLibraryHasNextPage] = useState(false);
+  const [libraryTotal, setLibraryTotal] = useState(null);
+  const [selectedLibraryDemoIds, setSelectedLibraryDemoIds] = useState(new Set());
+  const [libraryDemoIdsByIndex, setLibraryDemoIdsByIndex] = useState({});
+  const [libraryRename, setLibraryRename] = useState(null);
+  const [libraryDeletePrompt, setLibraryDeletePrompt] = useState(null);
+  const [librarySearchInput, setLibrarySearchInput] = useState("");
+  const [librarySearchQ, setLibrarySearchQ] = useState("");
+  const [filterOverrides, setFilterOverrides] = useState(DEFAULT_ADVANCED_FILTERS);
+  const setLibraryAdvFilters = useCallback(update => {
+    setFilterOverrides(current => {
+      const next = typeof update === "function" ? update(current) : update;
+      if (next.ownerSteamId === undefined) return next;
+      const ownerVisit = next.ownerSteamId === current.ownerSteamId ? current.ownerVisit : libraryVisit;
+      return { ...next, ownerVisit };
+    });
+  }, [libraryVisit]);
+  const [focusDemo, setFocusDemo] = useState(null);
+  const [libraryOrder,setLibraryOrder] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("atelier.library.sort"));
+      if (["library","date","match","duration","rounds","map","filename","size"].includes(saved?.key)
+        && ["asc","desc"].includes(saved.direction)) return saved;
+    } catch { /* first run */ }
+    return {key:"date",direction:"desc"};
+  });
+  useEffect(()=>{
+    try { localStorage.setItem("atelier.library.sort",JSON.stringify(libraryOrder)); } catch { /* session only */ }
+  },[libraryOrder]);
+  const [indexingProgress,setIndexingProgress] = useState(null);
+  useEffect(()=>{
+    if (!indexingProgress || indexingProgress.remaining) return;
+    const timer = setTimeout(()=>setIndexingProgress(null),1800);
+    return ()=>clearTimeout(timer);
+  },[indexingProgress]);
+  const [libraryJumpDraft, setLibraryJumpDraft] = useState("");
+  const [libraryPageSize, setLibraryPageSize] = useState(12);
+  const libraryPageSizeEffectSkipRef = useRef(false);
+  const [batchLoadError, setBatchLoadError] = useState({
+    open: false,
+    failed: [],
+    mode: "load",
+  });
+
+  const libraryTotalPages =
+    libraryTotal == null ? null : Math.max(1, Math.ceil(libraryTotal / libraryPageSize));
+  // An explicit empty string means "all accounts" for this visit.
+  const defaultId = libraryAccounts?.defaultId || "";
+  const temporaryId = filterOverrides.ownerSteamId;
+  const unavailable = !!temporaryId && libraryAccounts &&
+    !libraryAccounts.accounts.some(a => a.steam_id === temporaryId);
+  // Back restores the same history entry. A new sidebar visit gets a new key.
+  const resetAccount = unavailable || (!!defaultId && !!libraryVisit && filterOverrides.ownerVisit !== libraryVisit);
+  const ownerSteamId = resetAccount ? defaultId : (temporaryId ?? defaultId);
+  useEffect(() => {
+    if (!resetAccount || temporaryId === undefined) return;
+    setFilterOverrides(prev => ({ ...prev, ownerSteamId: undefined, ownerVisit: undefined }));
+  }, [resetAccount, temporaryId]);
+  const [newDownload, setNewDownload] = useState(false);
+  const libraryAdvFilters = useMemo(() => {
+    const { ownerVisit: _visit, ...filters } = filterOverrides;
+    return { ...filters, ownerSteamId };
+  }, [filterOverrides, ownerSteamId]);
+  const hasLibraryAdvancedFilters = hasActiveLibraryFilters(libraryAdvFilters);
+  const downloadOffPage = libraryPage > 1 || hasLibraryAdvancedFilters || Boolean(librarySearchQ);
+  // A filter change must not disconnect the live stream and drop a download event.
+  const downloadOffPageRef = useRef(downloadOffPage);
+  downloadOffPageRef.current = downloadOffPage;
+  useEffect(() => {
+    if (!downloadOffPage) setNewDownload(false);
+  }, [downloadOffPage]);
+  const libraryAdvFiltersKey = useMemo(
+    () => JSON.stringify(libraryAdvFilters),
+    [libraryAdvFilters],
+  );
+
+  useEffect(() => {
+    setLibraryPage(1);
+  }, [libraryAdvFiltersKey,libraryOrder,focusDemo]);
+
+  const appendFilterParams = useCallback(
+    (params) => {
+      params.sort_by=libraryOrder.key;
+      params.direction=libraryOrder.direction;
+      if (focusDemo) { delete params.q; params.focus_id=focusDemo; return; }
+      appendLibraryFilterParams(params, libraryAdvFilters);
+    },
+    [libraryAdvFilters,libraryOrder,focusDemo],
+  );
+
+  const libraryRequestRef = useRef(0);
+  const refreshDemoLibrary = useCallback(
+    async (page = libraryPage, opts = {}) => {
+      const { manageLoading = true, searchQ: searchQOverride } = opts;
+      const requestId = ++libraryRequestRef.current;
+      if (manageLoading) setLibraryLoading(true);
+      try {
+        const limit = libraryPageSize;
+        const offset = (page - 1) * limit;
+        const params = { limit, offset };
+        const effectiveSearch =
+          searchQOverride !== undefined ? searchQOverride : librarySearchQ;
+        if (effectiveSearch) params.q = effectiveSearch;
+        appendFilterParams(params);
+        const { data } = await API.get("/demos/compact", { params });
+        if (requestId !== libraryRequestRef.current) return;
+        const items = data.items || [];
+        const pending = data.indexing_ids ?? items.filter(it=>it.status==="indexing").map(it=>it.id);
+        setIndexingProgress(prev=>{
+          if (!pending.length) return prev?.remaining ? {...prev,remaining:0} : prev;
+          const ids = new Set([...(prev?.remaining ? prev.ids : []), ...pending]);
+          return {ids,remaining:pending.length};
+        });
+        setDemoLibraryItems(items);
+        const total = typeof data.total === "number" ? data.total : null;
+        if (total != null) {
+          if (page > 1 && offset >= total) setLibraryPage(Math.max(1, Math.ceil(total / limit)));
+          setLibraryTotal(total);
+          setLibraryHasNextPage(offset + items.length < total);
+        } else {
+          setLibraryTotal(null);
+          setLibraryHasNextPage(items.length === limit);
+        }
+      } catch {
+        // A transient refresh failure must not discard the currently visible page.
+      } finally {
+        if (requestId === libraryRequestRef.current) setLibraryLoading(false);
+      }
+    },
+    [appendFilterParams, libraryPage, libraryPageSize, librarySearchQ],
+  );
+
+  const refreshDemoLibraryRef = useRef(refreshDemoLibrary);
+  refreshDemoLibraryRef.current = refreshDemoLibrary;
+
+  const handleLibrarySearchSubmit = useCallback(() => {
+    const next = librarySearchInput.trim();
+    setLibrarySearchQ(next);
+    setLibraryPage(1);
+    void refreshDemoLibrary(1, { manageLoading: true, searchQ: next });
+  }, [librarySearchInput, refreshDemoLibrary]);
+
+  useEffect(() => {
+    if (!libraryPageSizeEffectSkipRef.current) {
+      libraryPageSizeEffectSkipRef.current = true;
+      return;
+    }
+    setLibraryPage(1);
+    void refreshDemoLibraryRef.current(1, { manageLoading: false });
+  }, [libraryPageSize]);
+
+  useEffect(() => {
+    libraryPageRef.current = libraryPage;
+  }, [libraryPage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let eventSource = null;
+    let debounce = null;
+    let reconnect = null;
+    let fallback = null;
+    const scheduleRefresh = (event) => {
+      if (cancelled) return;
+      if (event?.type === "library") {
+        try {
+          const reason = JSON.parse(event.data).reason;
+          if (reason === "download") setNewDownload(downloadOffPageRef.current);
+        } catch { /* Refresh on older event formats as well. */ }
+      }
+      if (debounce != null) return;
+      debounce = window.setTimeout(() => {
+        debounce = null;
+        void refreshDemoLibraryRef.current(libraryPageRef.current, { manageLoading: false });
+      }, 100);
+    };
+    const retry = () => {
+      if (cancelled) return;
+      if (fallback == null) fallback = window.setInterval(scheduleRefresh, 5000);
+      reconnect = window.setTimeout(connect, 3000);
+    };
+    const connect = () => {
+      if (cancelled) return;
+      try {
+        eventSource = new EventSource(getDemosStreamUrl());
+      } catch {
+        retry();
+        return;
+      }
+      eventSource.onopen = () => {
+        window.clearInterval(fallback);
+        fallback = null;
+        scheduleRefresh();
+      };
+      eventSource.addEventListener("library", scheduleRefresh);
+      eventSource.onerror = () => {
+        if (cancelled) return;
+        try {
+          eventSource?.close();
+        } catch {
+          // Ignore cleanup races.
+        }
+        eventSource = null;
+        retry();
+      };
+    };
+    connect();
+    window.addEventListener("focus", scheduleRefresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", scheduleRefresh);
+      window.clearTimeout(reconnect);
+      window.clearInterval(fallback);
+      window.clearTimeout(debounce);
+      try {
+        eventSource?.close();
+      } catch {
+        // Ignore cleanup races.
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!startupInitDone) return;
+    void refreshDemoLibrary(libraryPage, { manageLoading: false });
+  }, [libraryPage, refreshDemoLibrary, startupInitDone]);
+
+  useEffect(() => {
+    if (!startupInitDone) return;
+    const timer = window.setTimeout(() => {
+      const next = librarySearchInput.trim();
+      if (next === librarySearchQ) return;
+      setLibrarySearchQ(next);
+      setLibraryPage(1);
+      void refreshDemoLibraryRef.current(1, {
+        manageLoading: false,
+        searchQ: next,
+      });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [librarySearchInput, librarySearchQ, startupInitDone]);
+
+  const handleLibraryPageJump = useCallback(() => {
+    const raw = libraryJumpDraft.trim();
+    if (!raw) return;
+    const requestedPage = parseInt(raw, 10);
+    if (!Number.isFinite(requestedPage) || requestedPage < 1) {
+      setProgressText(t("app.libraryPageJumpInvalid"));
+      return;
+    }
+    let target = requestedPage;
+    if (libraryTotalPages != null && requestedPage > libraryTotalPages) {
+      target = libraryTotalPages;
+      setProgressText(t("app.libraryPageJumpClamped", { maxPage: libraryTotalPages }));
+    }
+    setLibraryJumpDraft("");
+    setLibraryPage(target);
+    void refreshDemoLibrary(target, { manageLoading: false });
+  }, [libraryJumpDraft, libraryTotalPages, refreshDemoLibrary, setProgressText, t]);
+
+  const handleScanDemos = useCallback(async () => {
+    setLibraryScanning(true);
+    try {
+      const { data } = await API.post("/demos/scan");
+      await refreshDemoLibrary(libraryPage, { manageLoading: false });
+      const discovered = data?.discovered_count;
+      setProgressText(
+        typeof discovered === "number" && discovered > 0
+          ? t("app.scanDone", { n: discovered })
+          : t("app.scanDoneEmpty", { scanned: data?.scanned || 0 }),
+      );
+      return data;
+    } catch (error) {
+      setProgressText(
+        t("app.scanFail", { msg: error.response?.data?.detail || error.message }),
+        { isError: true },
+      );
+      return null;
+    } finally {
+      setLibraryScanning(false);
+    }
+  }, [libraryPage, refreshDemoLibrary, setProgressText, t]);
+
+  const handleDeleteDemo = useCallback(
+    async (id) => {
+      setLibraryDeletePrompt(null);
+      setLibraryLoadingOverlay(true);
+      setLibraryLoadingText(t("app.deletingDemo"));
+      try {
+        await API.delete(`/demos/${id}`);
+        await refreshDemoLibrary(libraryPage, { manageLoading: false });
+      } catch (error) {
+        setProgressText(
+          t("app.deleteFail", { msg: error.response?.data?.detail || error.message }),
+          { isError: true },
+        );
+      } finally {
+        setLibraryLoadingOverlay(false);
+        setLibraryLoadingText(t("app.libraryLoadingDemo"));
+      }
+    },
+    [libraryPage, refreshDemoLibrary, setProgressText, t],
+  );
+
+  const handleDeleteDemoFile = useCallback(
+    async (id) => {
+      try {
+        await API.post(`/demos/${id}/delete-file`);
+        setLibraryDeletePrompt(null);
+        setProgressText(t("app.deleteFileDone"));
+        await refreshDemoLibrary(libraryPage, { manageLoading: false });
+      } catch (error) {
+        setProgressText(
+          t("app.deleteFileFail", { msg: error.response?.data?.detail || error.message }),
+          { isError: true },
+        );
+      }
+    },
+    [libraryPage, refreshDemoLibrary, setProgressText, t],
+  );
+
+  const handleLibraryBatchDelete = useCallback(
+    async (ids) => {
+      const list = [...ids];
+      if (!list.length) return;
+      setLibraryLoadingOverlay(true);
+      setLibraryLoadingText(t("app.batchDeleteProgress", { done: 0, total: list.length }));
+      let done = 0;
+      try {
+        for (const id of list) {
+          try {
+            await API.delete(`/demos/${id}`);
+            done += 1;
+            setLibraryLoadingText(
+              t("app.batchDeleteProgress", { done, total: list.length }),
+            );
+          } catch (error) {
+            setProgressText(
+              t("app.batchDeleteFail", {
+                msg: error.response?.data?.detail || error.message,
+              }),
+              { isError: true },
+            );
+            await refreshDemoLibrary(libraryPage, { manageLoading: false });
+            return;
+          }
+        }
+        setSelectedLibraryDemoIds(new Set());
+        setProgressText(t("app.batchDeleteDone", { n: list.length }));
+        await refreshDemoLibrary(libraryPage, { manageLoading: false });
+      } finally {
+        setLibraryLoadingOverlay(false);
+        setLibraryLoadingText(t("app.libraryLoadingDemo"));
+      }
+    },
+    [libraryPage, refreshDemoLibrary, setProgressText, t],
+  );
+
+  const handleSaveLibraryRename = useCallback(async () => {
+    if (!libraryRename) return;
+    try {
+      await API.patch(`/demos/${libraryRename.id}`, {
+        display_name: libraryRename.draft,
+      });
+      setLibraryRename(null);
+      await refreshDemoLibrary(libraryPage, { manageLoading: false });
+    } catch (error) {
+      setProgressText(
+        t("app.renameFail", { msg: error.response?.data?.detail || error.message }),
+        { isError: true },
+      );
+    }
+  }, [libraryPage, libraryRename, refreshDemoLibrary, setProgressText, t]);
+
+  const handleLoadDemoFromLibrary = useCallback(
+    async (items, opts = {}) => {
+      const { resolvedByDemoId, skipLoadingOverlay = false, accountSteamId, preferredPlayer = null, analysisView = null } = opts;
+      if (!skipLoadingOverlay) {
+        setLibraryLoadingOverlay(true);
+        setLibraryLoadingText(t("app.libraryLoadingDemo"));
+      }
+      try {
+        const list = Array.isArray(items) ? items : [items];
+        const loaded = await Promise.all(
+          list.map(async (item) => {
+            const playersResult =
+              item.players != null
+                ? { players: item.players, match_meta: item.match_meta }
+                : (await API.get(`/demos/${item.id}/players`)).data;
+            return {
+              ...buildLoadedLibraryDemo(item, playersResult),
+              preferredSteamId: item.owner_steam_id || accountSteamId || "",
+            };
+          }),
+        );
+
+        const handoff = prepareLibraryAnalysisHandoff(loaded, resolvedByDemoId, localSteamId);
+        const firstLoaded = loaded[0];
+        if (preferredPlayer && firstLoaded) {
+          const parsedPlayers = handoff.parsedMatches?.[0]?.players ?? firstLoaded.cached_result?.players ?? null;
+          const playerKey = resolveAnalysisPlayerKey(
+            firstLoaded.players,
+            parsedPlayers,
+            preferredPlayer.name,
+            preferredPlayer.steamId,
+          );
+          if (playerKey) {
+            handoff.activePlayerTabs[0] = playerKey;
+            const existing = handoff.selectedPlayers[0] || [];
+            if (!existing.includes(playerKey)) {
+              handoff.selectedPlayers[0] = [playerKey, ...existing];
+            }
+          }
+        }
+        if (analysisView && firstLoaded) {
+          applyDemoAnalysisView(firstLoaded, analysisView);
+        } else {
+          resetDemoAnalysisDefaultView(loaded);
+        }
+        setUploadedDemos(loaded);
+        setParsedMatches(handoff.parsedMatches);
+        setLibraryDemoIdsByIndex(handoff.libraryDemoIdsByIndex);
+        setCurrentMatchIndex(0);
+        setSelectedPlayers(handoff.selectedPlayers);
+        setActivePlayerTabs(handoff.activePlayerTabs);
+        setFreezeToDeathRoundsByMatch(handoff.freezeToDeathRoundsByMatch);
+        setSelectedClientClipUids(new Set());
+        setProgressText("");
+        navigate("/analysis");
+        return loaded;
+      } catch (error) {
+        setProgressText(
+          t("app.libraryLoadFail", { msg: demoBatchFailureMessage(error, t) }),
+          { isError: true },
+        );
+        return null;
+      } finally {
+        if (!skipLoadingOverlay) {
+          setLibraryLoadingOverlay(false);
+          setLibraryLoadingText(t("app.libraryLoadingDemo"));
+        }
+      }
+    },
+    [
+      localSteamId,
+      navigate,
+      setActivePlayerTabs,
+      setCurrentMatchIndex,
+      setFreezeToDeathRoundsByMatch,
+      setParsedMatches,
+      setProgressText,
+      setSelectedClientClipUids,
+      setSelectedPlayers,
+      setUploadedDemos,
+      t,
+    ],
+  );
+
+  const handleLoadSelectedLibraryDemos = useCallback(async (requestedIds = null, opts = {}) => {
+    const { showLoadingOverlay = true, preferredPlayer = null, analysisView = null } = opts;
+    const sourceIds = Array.isArray(requestedIds)
+      ? requestedIds
+      : Array.from(selectedLibraryDemoIds);
+    const ids = [...new Set(sourceIds.filter((id) => id != null))];
+    if (!ids.length || loadingSelectedDemos.current) return;
+    loadingSelectedDemos.current = true;
+    if (showLoadingOverlay) {
+      setLibraryLoadingOverlay(true);
+      setLibraryLoadingText(t("app.libraryLoadingDemo"));
+    }
+    try {
+      ids.sort((a, b) => Number(a) - Number(b));
+      const { data } = await API.post("/demos/batch-summary", { ids });
+      const failedItems = Array.isArray(data.failed) ? data.failed : [];
+      if (!data.items?.length) {
+        setBatchLoadError({
+          open: true,
+          failed: normalizeDemoBatchFailures(failedItems, t, "library"),
+          mode: "analysis",
+        });
+        return;
+      }
+      const loaded = await handleLoadDemoFromLibrary(data.items, {
+        skipLoadingOverlay: true,
+        accountSteamId: libraryAdvFilters.ownerSteamId,
+        preferredPlayer,
+        analysisView,
+      });
+      if (loaded?.length) {
+        const idMap = Object.fromEntries(
+          loaded.map((demo, index) => [index, demo.id]),
+        );
+        if (showLoadingOverlay) setLibraryLoadingOverlay(false);
+        await autoParseLoadedDemosRef.current?.(loaded, idMap, failedItems);
+      }
+      return loaded;
+    } catch (error) {
+      const failed = error.response?.data?.detail?.failed;
+      if (Array.isArray(failed) && failed.length) {
+        setBatchLoadError({
+          open: true,
+          failed: normalizeDemoBatchFailures(failed, t, "library"),
+          mode: "load",
+        });
+      } else {
+        setProgressText(
+          t("app.libraryLoadSelectedFail", {
+            msg: demoBatchFailureMessage(error, t),
+          }),
+          { isError: true },
+        );
+      }
+    } finally {
+      loadingSelectedDemos.current = false;
+      if (showLoadingOverlay) setLibraryLoadingOverlay(false);
+    }
+  }, [
+    autoParseLoadedDemosRef,
+    handleLoadDemoFromLibrary,
+    libraryAdvFilters.ownerSteamId,
+    selectedLibraryDemoIds,
+    setProgressText,
+    t,
+  ]);
+
+  const selectLibraryPage = useCallback(() => {
+    setSelectedLibraryDemoIds((previous) => {
+      const next = new Set(previous);
+      for (const item of demoLibraryItems) next.add(item.id);
+      return next;
+    });
+  }, [demoLibraryItems]);
+
+  const selectAllLibraryDemos = useCallback(async () => {
+    try {
+      const cap = 1000;
+      const wanted = libraryTotal != null ? Math.min(libraryTotal, cap) : cap;
+      const params = { limit: wanted, offset: 0 };
+      if (librarySearchQ) params.q = librarySearchQ;
+      appendFilterParams(params);
+      const { data } = await API.get("/demos/ids", { params });
+      setSelectedLibraryDemoIds(new Set(data.ids || []));
+      if (libraryTotal != null && libraryTotal > cap) {
+        setProgressText(t("app.librarySelectAllCapped", { cap }));
+      }
+    } catch (error) {
+      setProgressText(
+        t("app.librarySelectAllFail", {
+          msg: error.response?.data?.detail || error.message,
+        }),
+        { isError: true },
+      );
+    }
+  }, [appendFilterParams, librarySearchQ, libraryTotal, setProgressText, t]);
+
+  const clearLibrarySelection = useCallback(() => {
+    setSelectedLibraryDemoIds(new Set());
+  }, []);
+
+  return {
+    demoLibraryItems,
+    libraryOrder,setLibraryOrder,indexingProgress,focusDemo,setFocusDemo,
+    libraryLoading,
+    libraryScanning,
+    libraryLoadingOverlay,
+    libraryLoadingText,
+    libraryPage,
+    setLibraryPage,
+    libraryHasNextPage,
+    libraryTotal,
+    newDownload,
+    selectedLibraryDemoIds,
+    setSelectedLibraryDemoIds,
+    libraryDemoIdsByIndex,
+    setLibraryDemoIdsByIndex,
+    libraryRename,
+    setLibraryRename,
+    libraryDeletePrompt,
+    setLibraryDeletePrompt,
+    librarySearchInput,
+    setLibrarySearchInput,
+    librarySearchQ,
+    setLibrarySearchQ,
+    libraryAdvFilters,
+    setLibraryAdvFilters,
+    libraryJumpDraft,
+    setLibraryJumpDraft,
+    libraryPageSize,
+    setLibraryPageSize,
+    libraryTotalPages,
+    batchLoadError,
+    setBatchLoadError,
+    hasLibraryAdvancedFilters,
+    refreshDemoLibrary,
+    handleLibrarySearchSubmit,
+    handleLibraryPageJump,
+    handleScanDemos,
+    handleDeleteDemo,
+    handleDeleteDemoFile,
+    handleLibraryBatchDelete,
+    handleSaveLibraryRename,
+    handleLoadDemoFromLibrary,
+    handleLoadSelectedLibraryDemos,
+    selectLibraryPage,
+    selectAllLibraryDemos,
+    clearLibrarySelection,
+  };
+}

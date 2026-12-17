@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-ByGM8W-H.js";var t=e();function n({children:e,fullBleed:n=!1,className:r=``}){return n?(0,t.jsx)(`div`,{className:`page-container ${r}`,children:e}):(0,t.jsx)(`div`,{className:`page-container mx-auto flex h-full w-full min-w-0 flex-col px-4 py-4 sm:px-6 sm:py-5 ${r}`,children:e})}export{n as t};
