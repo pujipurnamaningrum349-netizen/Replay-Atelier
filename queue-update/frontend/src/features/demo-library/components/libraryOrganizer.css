@@ -215,6 +215,12 @@
   .lib-tools[data-expanded="false"] .demo-library-querybar__controls .demo-library-querybar__search { grid-column: 1 / -1; }
 }
 .demo-library-toolbar { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 3px; }
+/* Use spare title space for live updates without moving either toolbar row. */
+.demo-library-toolbar .library-title-row { flex: 1 1 0; min-width: min(100%, 245px); }
+.demo-library-toolbar .library-compact-toggle { flex-shrink: 0; }
+@container page (max-width: 840px) {
+  .lib-tools .demo-library-toolbar .library-title-row { flex-basis: 100%; }
+}
 .demo-library-toolbar .demo-library-toolbar__actions { max-width: 100%; width: auto; gap: 6px; justify-content: flex-start; }
 
 .lib-batch { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

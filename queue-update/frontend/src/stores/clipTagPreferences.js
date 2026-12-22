@@ -1,3 +1,4 @@
+import { reportSetting } from "./settingNotice";
 import { create } from "zustand";
 import { CLIP_TAG_NAMES } from "../utils/tagDescriptions.js";
 
@@ -33,6 +34,7 @@ export const useTagPreferences = create(set => ({
     try { localStorage.setItem(key, JSON.stringify(order)); }
     catch { temporary = true; }
     set({ order, temporary });
+    reportSetting(["片段标签", "Clip tags"], temporary ? "session" : "saved");
   },
 }));
 

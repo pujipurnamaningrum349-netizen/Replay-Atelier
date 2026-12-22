@@ -416,6 +416,9 @@ export default function DemoLibraryPage() {
       {/* A translucent panel keeps the controls readable over the page background. */}
       <div data-expanded={toolsExpanded || s.selectedLibraryDemoIds.size > 0} className="lib-tools flex shrink-0 flex-col gap-2.5 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/95 p-3.5 shadow-sm backdrop-blur-md">
       <DemoLibraryToolbar
+        newDownload={s.newDownload}
+        newAccounts={s.libraryAccounts?.newAccounts}
+        onRefresh={s.refreshCurrentView}
         compactToggle={!s.selectedLibraryDemoIds.size && <button type="button" aria-expanded={toolsExpanded}
           className="library-compact-toggle rounded-md border border-cs2-border px-2 py-1 text-xs text-cs2-text-secondary hover:text-cs2-accent"
           onClick={() => setToolsExpanded(v => !v)}>
@@ -435,19 +438,6 @@ export default function DemoLibraryPage() {
 
       <RecentFootprintsStrip compact />
 
-      {s.newDownload && (
-        <button type="button" className="self-start rounded-md bg-cs2-accent-soft px-3 py-1.5 text-xs font-semibold text-cs2-accent hover:underline"
-          onClick={() => {
-            clearAllFilters();
-            if (s.libraryAdvFilters.ownerSteamId) s.setLibraryAdvFilters({ ...DEFAULT_ADVANCED_FILTERS, ownerSteamId: "" });
-            setSortKey("library");
-            setSortDir("desc");
-          }}>
-          {s.libraryAdvFilters.ownerSteamId
-            ? (en ? "New Demo · Show all accounts and clear filters for this visit" : "有新 Demo · 临时查看全部账号并清空其他筛选")
-            : t("library.newDownload")}
-        </button>
-      )}
       <LibraryOrganizer tagsOpen={tagsOpen} onToggleTags={() => setTagsOpen(v => !v)} filters={s.libraryAdvFilters} setFilters={s.setLibraryAdvFilters}
         items={s.demoLibraryItems} revision={folderRevision} catalog={folderCatalog} count={s.selectedLibraryDemoIds.size}
         onManage={() => setFolderEditor({ ids: [] })} onCollect={() => editFolders(null)}>

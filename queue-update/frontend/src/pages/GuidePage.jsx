@@ -3,7 +3,6 @@ import { BookOpen } from "lucide-react";
 import AnnouncementBanner from "./guide/AnnouncementBanner.jsx";
 import { useAppShell } from "../context/AppShellContext";
 import { FaqAccordion, FeatureCards, QuickStart, SetupChecklist } from "./guide/GuideSections.jsx";
-import { RecentFootprintsStrip } from "../components/navigation/FootprintsPanel.jsx";
 import "./guide/guide.css";
 
 export default function GuidePage() {
@@ -27,7 +26,6 @@ export default function GuidePage() {
         </div>
 
         <div className="flex flex-col gap-6">
-          <RecentFootprintsStrip compact />
           <QuickStart />
           <SetupChecklist />
           <FeatureCards />

@@ -67,6 +67,8 @@ describe("GuidePage announcements", () => {
     renderGuide();
 
     const notice = await screen.findByText("新版本已发布");
+    expect(screen.queryByText("最近足迹与标记")).toBeNull();
+    expect(screen.getByText("快速上手")).toBeTruthy();
     const title = screen.getByRole("heading", { name: "上手指南" });
     expect(notice.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(API.get.mock.calls.some(([url]) => url === "/app/announcements")).toBe(false);

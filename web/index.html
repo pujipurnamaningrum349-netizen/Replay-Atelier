@@ -1,15 +1,20 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="light">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        if (localStorage.getItem("cs2-insight-theme") === "dark") document.documentElement.className = "dark";
+      } catch { /* First launch uses light mode. */ }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="./cs2-insight-logo.png?v=26" />
     <title>育苗小学 · 众神之父赐予我视野</title>
-    <script type="module" crossorigin src="./assets/index-6fNauZQn.js"></script>
+    <script type="module" crossorigin src="./assets/index-BYDoyCbG.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-icons-BvVsoqPz.js">
     <link rel="modulepreload" crossorigin href="./assets/vendor-react-ByGM8W-H.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-CSTxs0g0.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-N2qur6Hv.css">
   </head>
   <body class="bg-cs2-bg-page text-cs2-text-primary antialiased">
     <div id="root">

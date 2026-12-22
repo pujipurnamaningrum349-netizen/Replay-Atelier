@@ -5,14 +5,13 @@ import Modal from "../ui/Modal.jsx";
 import { useLocaleStore } from "../../i18n/localeStore";
 import { useRecordingPreferences } from "../../stores/recordingPreferences";
 
-/**
- * Persistent status banner showing the current Record Again deletion rule.
- * Always remains visible on Recorded Media and when restored clips wait in queue.
- */
 export function RecordAgainPolicyBanner({ className = "", testId = "record-again-policy-banner" }) {
   const en = useLocaleStore((s) => s.effectiveLocale === "en");
   const policy = useRecordingPreferences((s) => s.recordAgainDeleteOld || "ask");
   const inRouter = useInRouterContext();
+  const visible = useRecordingPreferences(s => s.showRecordAgainHint);
+  const update = useRecordingPreferences(s => s.update);
+  if (visible === false) return null;
 
   const text = policy === "delete"
     ? (en
@@ -40,14 +39,20 @@ export function RecordAgainPolicyBanner({ className = "", testId = "record-again
         <Info className="h-3.5 w-3.5 shrink-0 text-cs2-accent" aria-hidden />
         <span>{text}</span>
       </span>
-      {inRouter ? (
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        <button type="button" className="rounded px-1 py-1 font-medium hover:bg-cs2-bg-hover hover:text-cs2-text-primary"
+          onClick={() => update("showRecordAgainHint", false, ["已隐藏重录提示", "Reminder hidden"])}>
+          {en ? "Don’t show again" : "不再提示"}
+        </button>
+        {inRouter ? (
         <Link
           to="/settings?tab=general&section=record-again"
           className="shrink-0 font-semibold text-cs2-accent hover:underline"
         >
           {en ? "Change default in Settings" : "去设置修改默认"}
         </Link>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }

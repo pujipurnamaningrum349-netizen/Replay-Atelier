@@ -1,3 +1,4 @@
+import { reportSetting } from "../../stores/settingNotice";
 import { useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { useRecordingPreferences } from "../../stores/recordingPreferences";
@@ -22,7 +23,7 @@ export function ToolPicker() {
   const prefs = useRecordingPreferences();
   return <div className="ra-pins">
     {Object.entries(labels(en)).map(([key,label])=><label key={key}>
-      <input type="checkbox" checked={prefs[key]} onChange={e=>prefs.update(key,e.target.checked)}/>{label}
+      <input type="checkbox" checked={prefs[key]} onChange={e=>prefs.update(key,e.target.checked,(en ? "Shortcut · " : "快捷栏 · ") + label)}/>{label}
     </label>)}
   </div>;
 }
@@ -54,8 +55,11 @@ export function RecordingTools({ shell, engine, setSaving, trackSave }) {
       try { await task(); }
       finally { setSaving?.(false); }
     })();
-    try { await run; }
-    catch { setError(true); }
+    const name = { pov_voice_mode:l.quickVoice, tv_nochat:l.quickChat, spec_show_xray:l.quickXray,
+      show_overhead:l.quickOverhead, spec_stats_enabled:l.quickTopHud, input_hud_enabled:l.quickInput,
+      pov_teamcounter_numeric:l.quickCount, combat_stats_hud_enabled:l.quickStats }[Object.keys(patch)[0]];
+    try { await run; reportSetting(name); }
+    catch { setError(true); reportSetting(name, "error"); }
     finally {
       pendingCount.current -= 1;
       if (pendingCount.current === 0) setPending(null);
@@ -108,7 +112,7 @@ export function RecordingTools({ shell, engine, setSaving, trackSave }) {
     </label>}
     {toggler("quickCount",pov && !!warm.pov_teamcounter_numeric,v=>change({pov_teamcounter_numeric:v}),!pov)}
     {toggler("quickStats",pov && warm.combat_stats_hud_enabled!==false,v=>change({combat_stats_hud_enabled:v}),!pov)}
-    {toggler("quickFps",prefs.showFps,v=>prefs.update("showFps",v))}
+    {toggler("quickFps",prefs.showFps,v=>prefs.update("showFps",v,l.quickFps))}
     {error && <span role="alert">{tr("保存失败，请重试","Could not save. Retry.")}</span>}
     <button className="ra-trigger" onClick={()=>dialog.current.showModal()}><SlidersHorizontal size={14}/>{title}</button>
     <dialog className="ra-modal" aria-label={title} ref={dialog}>

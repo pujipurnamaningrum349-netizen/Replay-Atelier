@@ -374,6 +374,8 @@ async def demo_library_event_stream():
             while True:
                 try:
                     msg = await asyncio.wait_for(q.get(), timeout=20.0)
+                    if msg is None:
+                        return
                 except asyncio.TimeoutError:
                     yield ": keepalive\n\n"
                     continue

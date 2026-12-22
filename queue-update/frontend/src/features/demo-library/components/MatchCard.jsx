@@ -77,7 +77,7 @@ function MatchDateTime({ demo, className = "", onEdit }) {
   const libraryDate = formatLibraryAddedAt(demo.added_at);
   return (
     <div className={"flex flex-wrap items-baseline gap-x-1 whitespace-nowrap tabular-nums " + className}>
-      <span>{t(label)}{!demo.match_date && demo.estimated_match_date && (t("match.dateTime")==="比赛时间" ? "（估算）" : " (est.)")}</span>
+      <span>{t(label)}</span>
       {onEdit && (
         <button type="button" aria-label={t("match.editDate")} title={t("match.editDate")}
           className="rounded p-0.5 hover:text-cs2-accent focus-visible:outline-none"

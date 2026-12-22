@@ -34,6 +34,8 @@ beforeEach(() => {
 test("starts smart, then joins reversed endpoints, preserves other cuts and omits internal fades", () => {
   render(<View />);
   expect(request().kill_joins).toBeUndefined();
+  expect(screen.getAllByRole("radio", { name: /^(智能合并|全部分开|全部连录)$/ }))
+    .toEqual(["智能合并", "全部分开", "全部连录"].map(name => screen.getByRole("radio", { name })));
   select("全部分开");
   expect(request().kill_joins).toEqual([]);
   point(4);
@@ -50,6 +52,8 @@ test("starts smart, then joins reversed endpoints, preserves other cuts and omit
   expect(request().kill_joins).toEqual([[1000,1100],[3400,3500]]);
   select("智能合并");
   expect(request().kill_joins).toBeUndefined();
+  expect(screen.getAllByRole("radio", { name: /^(智能合并|全部分开|全部连录)$/ }))
+    .toEqual(["智能合并", "全部分开", "全部连录"].map(name => screen.getByRole("radio", { name })));
   select("全部分开");
   expect(request().kill_joins).toEqual([]);
 });

@@ -1,7 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="light">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        if (localStorage.getItem("cs2-insight-theme") === "dark") document.documentElement.className = "dark";
+      } catch { /* First launch uses light mode. */ }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="./cs2-insight-logo.png?v=26" />
     <title>育苗小学 · 众神之父赐予我视野</title>

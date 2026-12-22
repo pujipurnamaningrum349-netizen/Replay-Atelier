@@ -1,3 +1,4 @@
+import { reportSetting } from "../stores/settingNotice";
 import CancelObsSetup from "../components/settings/CancelObsSetup";
 import { useAutosave } from "../hooks/useAutosave.js";
 import RecordingSectionMenu from "../components/recordingQueue/RecordingSectionMenu.jsx";
@@ -28,7 +29,7 @@ import { readShowGuideOnStartup, saveShowGuideOnStartup } from "../utils/startup
 import { formatObsEncoderLabel, obsEncoderIsConfigured, obsEncoderIsHardware } from "../utils/obsEncoderDisplay.js";
 import { NumberInput, PathPicker, Segmented, SelectInput, SettingsButton, SettingsGroup, SettingsNote, SettingsPageHeader, SettingsRow, SizeLabel, StatusText, Switch, TagList, TextInput } from "./settings/SettingsControls.jsx";
 import { RECORDING_PRESET_SECTIONS } from "./settings/recordingPresetSections.js";
-import { Settings as SettingsIcon, Search, Loader2, Check, CheckCircle2, XCircle, SlidersHorizontal, Cpu, FolderOpen, Monitor, AlertTriangle, RefreshCw, RotateCcw, ShieldAlert, PackageOpen, Info, X } from "lucide-react";
+import { Settings as SettingsIcon, Search, Loader2, CheckCircle2, XCircle, SlidersHorizontal, Cpu, FolderOpen, Monitor, AlertTriangle, RefreshCw, RotateCcw, ShieldAlert, PackageOpen, Info, X } from "lucide-react";
 
 // The AI insight mode remains available for demo review, but OBS recommendation
 // is intentionally kept behind a local release gate until the workflow is ready.
@@ -172,8 +173,8 @@ function WorkshopSettings() {
     }))) return;
     setBusy(true);
     setError("");
-    try { await changeWorkshop(!installed); }
-    catch { setError(en ? "Could not update the component. Check folder permissions and try again." : "组件操作失败，请检查安装目录权限和组件完整性后重试。"); }
+    try { await changeWorkshop(!installed); reportSetting(["饰品工坊", "Cosmetics workshop"]); }
+    catch { reportSetting(["饰品工坊", "Cosmetics workshop"], "error"); setError(en ? "Could not update the component. Check folder permissions and try again." : "组件操作失败，请检查安装目录权限和组件完整性后重试。"); }
     finally { setBusy(false); }
   }
   return <SettingsGroup title={en ? "Optional components" : "可选组件"}>
@@ -199,7 +200,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState(null);
-  const [savedFlash, setSavedFlash] = useState(false);
+  const [slowSave, setSlowSave] = useState(false);
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState(() => resolveTabFromSearch(searchParams));
   const [activeSection, setActiveSection] = useState(RECORDING_PRESET_SECTIONS[0].id);
@@ -263,8 +264,10 @@ export default function SettingsPage() {
     setQueueNavigationFailed(false);
     try {
       await shell.saveOpenQueueAfterEnqueue(enabled);
+      reportSetting(["入队后跳转", "Open queue after adding"]);
     } catch {
       setQueueNavigationFailed(true);
+      reportSetting(["入队后跳转", "Open queue after adding"], "error");
     } finally {
       setQueueNavigationSaving(false);
     }
@@ -482,8 +485,10 @@ export default function SettingsPage() {
     try {
       saveLucasBackground(value);
       setBackgroundFailed(false);
+      reportSetting(["页面背景", "Background"]);
     } catch {
       setBackgroundFailed(true);
+      reportSetting(["页面背景", "Background"], "error");
     }
   }, []);
   const changeShowGuideOnStartup = useCallback(value => {
@@ -491,8 +496,10 @@ export default function SettingsPage() {
       saveShowGuideOnStartup(value);
       setShowGuideOnStartup(value);
       setStartupGuideFailed(false);
+      reportSetting(["启动时显示上手指南", "Show guide on startup"]);
     } catch {
       setStartupGuideFailed(true);
+      reportSetting(["启动时显示上手指南", "Show guide on startup"], "error");
     }
   }, []);
   const browseDirectory = useCallback(async current => {
@@ -787,25 +794,30 @@ export default function SettingsPage() {
     });
   }, []);
   const pendingChanges = useMemo(() => config && savedConfig ? countChangedFields(buildConfigPayload(config), buildConfigPayload(savedConfig)) : 0, [config, savedConfig]);
-  useEffect(() => {
-    if (!savedFlash) return undefined;
-    const timer = setTimeout(() => setSavedFlash(false), 2200);
-    return () => clearTimeout(timer);
-  }, [savedFlash]);
-
   // ─── Save handler (defined early because handleCalibrate depends on it) ───
 
   const persistSettings = useCallback(async () => {
     if (!config) return;
     setSaving(true);
     setSaveMsg(null);
+    const payload = buildConfigPayload(config);
+    const previous = buildConfigPayload(savedConfig || {});
+    const changes = Object.keys(payload).filter(k => JSON.stringify(payload[k]) !== JSON.stringify(previous[k]));
+    const labelKey = changes.length === 1 && {
+      update_auto_check_on_startup: "labelAutoCheckOnStartup", update_github_mirror: "labelUpdateMirror",
+      steam_cdn_assets_enabled: "labelSteamCdnAssets", cs2_path: "labelCs2Path", ffmpeg_path: "labelFfmpegPath",
+      montage_encoder: "labelMontageEncoder", ai_mode: "labelAnalysisMode", expected_parse_players: "sectionPlayers",
+      demo_watch_paths: "sectionWatchPaths", demo_cache_directory: "labelDemoCachePath",
+      llm: "sectionLlm", obs: "sectionObs", obs_agent_auto_prepare: "sectionObs",
+    }[changes[0]];
+    const label = labelKey ? t("settings." + labelKey) : t("settings.pageTitle");
     try {
-      const payload = buildConfigPayload(config);
       await API.put("config", payload);
       useLocaleStore.getState().hydrate(payload.locale);
       setSavedConfig(config);
-      setSavedFlash(true);
+      if (changes.length) reportSetting(label);
     } catch (e) {
+      reportSetting(label, "error");
       setSaveMsg({
         text: e.response?.data?.detail || e.message || "Save failed",
         tone: "error"
@@ -813,7 +825,7 @@ export default function SettingsPage() {
     } finally {
       setSaving(false);
     }
-  }, [config]);
+  }, [config, savedConfig, t]);
   const handleSave = useAutosave(config && buildConfigPayload(config), pendingChanges > 0, persistSettings);
   const handleDiscard = useCallback(() => {
     if (!savedConfig) return;
@@ -1024,11 +1036,19 @@ export default function SettingsPage() {
       </button>;
   };
   const recordingTab = activeTab === "recording";
-  const showSaveBar = !SELF_SAVING_TABS.has(activeTab) && (recordingTab ? recordingSaveUi.changes > 0 || recordingSaveUi.state === "saving" || recordingSaveUi.state === "saved" || Boolean(recordingSaveUi.error) : pendingChanges > 0 || saving || savedFlash || Boolean(saveMsg));
   const saveBarChanges = recordingTab ? recordingSaveUi.changes : pendingChanges;
   const saveBarBusy = recordingTab ? recordingSaveUi.state === "saving" : saving;
-  const saveBarSaved = recordingTab ? recordingSaveUi.state === "saved" && recordingSaveUi.changes === 0 : savedFlash && pendingChanges === 0;
   const saveBarError = recordingTab ? recordingSaveUi.error : saveMsg?.tone === "error" ? saveMsg.text : "";
+  const awaitingSave = !SELF_SAVING_TABS.has(activeTab) && (saveBarChanges > 0 || saveBarBusy);
+  useEffect(() => {
+    if (!awaitingSave) {
+      setSlowSave(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowSave(true), 900);
+    return () => clearTimeout(timer);
+  }, [awaitingSave]);
+  const showSaveBar = (slowSave && awaitingSave) || (!SELF_SAVING_TABS.has(activeTab) && Boolean(saveBarError));
   const nav = <nav aria-label={t("settings.navLabel")} className="flex shrink-0 flex-col border-b border-cs2-border-subtle @min-[864px]/settings:w-56 @min-[864px]/settings:border-b-0 @min-[864px]/settings:border-r">
       <div className="px-3.5 pb-2.5 pt-4 @min-[864px]/settings:pt-5">
         <h1 className="mb-3 ml-1 hidden text-base font-bold text-cs2-text-primary @min-[864px]/settings:block">{t("settings.pageTitle")}</h1>
@@ -1136,7 +1156,8 @@ export default function SettingsPage() {
                     ...prev,
                     locale: v
                   } : prev);
-                  void useLocaleStore.getState().setLocale(v).catch(() => {
+                  void useLocaleStore.getState().setLocale(v).then(() => reportSetting(["界面语言", "Language"])).catch(() => {
+                    reportSetting(["界面语言", "Language"], "error");
                     set("locale", previousLocale);
                     setSavedConfig(prev => prev ? {
                       ...prev,
@@ -1442,9 +1463,6 @@ export default function SettingsPage() {
                   {saveBarError ? <>
                       <XCircle className="h-4 w-4 shrink-0 text-cs2-rose-on-surface" aria-hidden />
                       <span className="truncate text-cs2-rose-on-surface" title={saveBarError}>{saveBarError}</span>
-                    </> : saveBarSaved ? <>
-                      <Check className="h-4 w-4 shrink-0 text-cs2-emerald-on-surface" aria-hidden />
-                      <span className="text-cs2-emerald-on-surface">{t("settings.savedNotice")}</span>
                     </> : <>
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-cs2-accent" aria-hidden />
                       <span className="text-cs2-text-primary">{saveBarBusy ? t("settings.savingBtn") : t("settings.unsavedCount", {

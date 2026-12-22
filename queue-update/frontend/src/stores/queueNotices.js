@@ -1,3 +1,4 @@
+import { reportSetting } from "./settingNotice";
 import { create } from "zustand";
 
 const storageKey = "atelier.queue.hideMissingInput";
@@ -12,9 +13,11 @@ export const useQueueNotices = create((set) => ({
   dismissed: new Set(),
   dismiss: (key) => set(({ dismissed }) => ({ dismissed: new Set(dismissed).add(key) })),
   setHidden: (hidden) => {
+    let result = "saved";
     try { localStorage.setItem(storageKey, hidden ? "1" : "0"); }
-    catch { /* In private WebViews the setting still works for the session. */ }
+    catch { result = "session"; }
     set({ hidden, dismissed: new Set() });
+    reportSetting(["按键数据提示", "Input data notice"], result);
   },
 }));
 

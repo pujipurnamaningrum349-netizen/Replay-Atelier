@@ -5,7 +5,7 @@ import { installAppInteractionGuards } from "./utils/appInteractionGuards.js";
 restoreLegacyElectronUiState();
 installAppInteractionGuards();
 try {
-  if (localStorage.getItem("cs2-insight-theme") === "light") document.documentElement.className = "light";
+  if (localStorage.getItem("cs2-insight-theme") === "dark") document.documentElement.className = "dark";
 } catch { /* Storage may be unavailable on first launch. */ }
 void import("./renderApp.jsx").catch(() => {
   const boot = document.getElementById("boot-status");

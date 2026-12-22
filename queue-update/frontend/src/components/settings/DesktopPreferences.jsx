@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { reportSetting } from "../../stores/settingNotice";
+import { useEffect, useState, useRef } from "react";
 import { create } from "zustand";
 import { useLocaleStore } from "../../i18n/localeStore";
 import { Segmented, SettingsGroup, SettingsRow } from "../../pages/settings/SettingsControls.jsx";
@@ -13,7 +14,9 @@ export const usePlayerPreference = create(set => ({
   player: initialPlayer(),
   choose: player => {
     set({ player });
-    try { localStorage.setItem(key, player); } catch { /* Session only. */ }
+    const label = ["视频播放器", "Video player"];
+    try { localStorage.setItem(key, player); reportSetting(label); }
+    catch { reportSetting(label, "session"); }
   },
 }));
 
@@ -38,6 +41,11 @@ export function PlayerChoice({ compact = false }) {
 export default function DesktopPreferences({ hidden }) {
   const en = useLocaleStore(s => s.effectiveLocale) === "en";
   const view = window.chrome?.webview;
+  const pending = useRef(new Set());
+  const request = (name, value) => {
+    pending.current.add(name);
+    view.postMessage(name + "|" + value);
+  };
   const [mode, setMode] = useState(null);
   const [failed, setFailed] = useState(false);
   const [renderer, setRenderer] = useState(null);
@@ -47,10 +55,12 @@ export default function DesktopPreferences({ hidden }) {
       if (typeof e.data !== "string") return;
       const [name, value, state, current] = e.data.split("|");
       if (name === "atelier-render" && ["auto", "software"].includes(value)) {
+        if (pending.current.delete(name)) reportSetting(["界面渲染", "Rendering"], state === "ok" ? "saved" : "error");
         setRenderer({ value, failed: state !== "ok", pending: current !== value });
         return;
       }
       if (name !== "atelier-close-mode" || !["ask", "tray", "exit"].includes(value)) return;
+      if (pending.current.delete(name)) reportSetting(["关闭窗口方式", "Window close action"], state === "ok" ? "saved" : "error");
       setMode(value);
       setFailed(state !== "ok");
     };
@@ -76,7 +86,7 @@ export default function DesktopPreferences({ hidden }) {
     {!hideClose && <SettingsRow label={close} description={failed
       ? (en ? "Could not save. Try again." : "未能保存关闭偏好，请重试。")
       : (en ? "Click the tray icon to restore the window. Right-click it to exit." : "后台运行时继续录制和导入 Demo。点击托盘图标恢复窗口，右键可退出。")}>
-      <Segmented ariaLabel={close} value={mode} onChange={value => view.postMessage("atelier-close-mode|" + value)} options={options} />
+      <Segmented ariaLabel={close} value={mode} onChange={value => request("atelier-close-mode", value)} options={options} />
     </SettingsRow>}
     {!hidePlayer && <SettingsRow label={player} description={en
       ? "Used for saved videos. Timeline jumps use the built-in preview."
@@ -91,7 +101,7 @@ export default function DesktopPreferences({ hidden }) {
         : (en ? "Fully quit and reopen Replay Atelier to apply." : "彻底退出并重新打开回放工坊后生效。")}
     </p>}>
       <Segmented stable ariaLabel={rendering} value={renderer.value}
-        onChange={value => view.postMessage("atelier-render|" + value)}
+        onChange={value => request("atelier-render", value)}
         options={[{value:"auto", label:en?"Auto":"自动"}, {value:"software", label:en?"Compatibility":"兼容模式"}]}/>
     </SettingsRow>}
   </SettingsGroup>;

@@ -336,7 +336,7 @@ describe("DemoAnalysisPage Insight Agent flow", () => {
     const options = within(listbox).getAllByRole("option");
     expect(options).toHaveLength(2);
     expect(within(listbox).getByTitle("one.dem").textContent).toBe("完美 · 2026/12/10");
-    expect(within(listbox).getByTitle("two.dem").textContent).toBe("5E · 2026/12/11（估算）");
+    expect(within(listbox).getByTitle("two.dem").textContent).toBe("5E · 2026/12/11");
     expect(listbox.textContent).not.toContain(".dem");
     expect(screen.getByText("本次载入的 Demo · 2")).toBeTruthy();
 

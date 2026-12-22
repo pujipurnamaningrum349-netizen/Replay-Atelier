@@ -1,8 +1,9 @@
+import { reportSetting } from "../../stores/settingNotice";
 import CancelObsSetup from "./CancelObsSetup";
 import { ToolPicker } from "../recordingQueue/RecordingTools";
 import { useState } from "react";
 import { SettingsGroup, SettingsRow, Switch, Segmented, SelectInput, SettingsButton } from "../../pages/settings/SettingsControls.jsx";
-import { useRecordingPreferences, playChime } from "../../stores/recordingPreferences";
+import { useRecordingPreferences, playChime, soundOptions } from "../../stores/recordingPreferences";
 import { useLocaleStore } from "../../i18n/localeStore";
 import { useAppShell } from "../../context/AppShellContext";
 import { useT } from "../../i18n/useT";
@@ -23,10 +24,10 @@ export function RecordingPreferences({ hidden, video = false, obs, checking }) {
   const [selected,setSelected] = useState("");
   const options = rows => rows.map(([value,zh,english])=>({value,label:tr(zh,english)}));
   const toggle = (id,label,description) => <SettingsRow label={label} description={description}>
-    <Switch checked={p[id]} ariaLabel={label} onChange={value=>p.update(id,value)}/>
+    <Switch checked={p[id]} ariaLabel={label} onChange={value=>p.update(id,value,label)}/>
   </SettingsRow>;
   const pick = (id,label,values) => <SettingsRow label={label}>
-    <SelectInput ariaLabel={label} value={p[id]} onChange={value=>p.update(id,value)} options={options(values)}/>
+    <SelectInput ariaLabel={label} value={p[id]} onChange={value=>p.update(id,value,label)} options={options(values)}/>
   </SettingsRow>;
   const perform = async fn => {
     setMessage(""); setBusy(true);
@@ -47,7 +48,8 @@ export function RecordingPreferences({ hidden, video = false, obs, checking }) {
             if (shell.batchRecording || engine === defaults?.engine) return;
             setSaveFailed(false);
             selectRecorder(engine, obs);
-            void shell.saveRecordingCaptureDefaults({ ...defaults, engine }).catch(() => {
+            void shell.saveRecordingCaptureDefaults({ ...defaults, engine }).then(() => reportSetting(label)).catch(() => {
+              reportSetting(label, "error");
               selectRecorder("hlae");
               setSaveFailed(true);
             });
@@ -103,22 +105,17 @@ export function RecordingPreferences({ hidden, video = false, obs, checking }) {
       >
         <ToolPicker/>
       </SettingsGroup>}
-    {!hidden("录制与队列 后台录制 全后台录制 HLAE CS2 自动接续 帧率 FPS HUD 关闭视频 播放器 默认击杀连录 智能合并 重新录制 删除旧素材 background playback") && <SettingsGroup title={tr("录制与队列","Recording queue")}>
+    {!hidden("录制与队列 后台录制 全后台录制 HLAE CS2 自动接续 帧率 FPS HUD 关闭视频 播放器 默认击杀连录 智能合并 重新录制 显示重新录制提示 不再提示 删除旧素材 reminder background playback") && <SettingsGroup title={tr("录制与队列","Recording queue")}>
       {pick("grouping",tr("新片段默认连录方式","Default grouping"),[["auto","智能合并","Smart merge"],["split","全部分开","Separate"],["all","全部连录","Continuous"]])}
       <SettingsRow
         labelId="record-again"
         label={tr("重新录制时是否删除当前素材","Delete old video on Record again")}
         description={tr("决定从「已生成的素材」点击「重新录制」时，是否删除当前那条旧视频文件。源 Demo 始终保留。","Choose whether clicking Record again removes the existing MP4 recording. The source Demo file is never deleted.")}
-        footer={
-          <p role="status" className="text-xs text-cs2-text-muted">
-            {tr("默认每次询问。素材列表与重录队列会一直显示当前选择。","Persistent reminder: defaults to asking on first use, and keeps showing the active policy banner in Generated Media and the queue.")}
-          </p>
-        }
       >
         <SelectInput
           ariaLabel={tr("重新录制时是否删除当前素材","Delete old video on Record again")}
           value={p.recordAgainDeleteOld}
-          onChange={(value) => p.update("recordAgainDeleteOld", value)}
+          onChange={(value) => p.update("recordAgainDeleteOld", value, tr("重录时的素材处理","Record again policy"))}
           options={options([
             ["ask", "每次询问（首次推荐）", "Ask every time (recommended)"],
             ["delete", "自动删除当前旧素材", "Delete old video automatically"],
@@ -126,23 +123,28 @@ export function RecordingPreferences({ hidden, video = false, obs, checking }) {
           ])}
         />
       </SettingsRow>
+      {toggle("showRecordAgainHint",tr("显示重新录制提示","Show record again reminder"),tr("在素材和队列中显示说明，不影响删除确认。","Show the banner in media and the queue without changing deletion prompts."))}
       {toggle("background",tr("默认在后台录制","Record in background"),tr("录制时仍可选片，在顶部查看进度。","Keep browsing and check progress at the top."))}
       {toggle("fullBackground",tr("全后台录制（HLAE 内录）","Full background recording (HLAE)"),tr("同时收起录制进度，CS2 以无边框窗口在其他窗口后静音运行，不影响成片音轨。启动时可能短暂显示，请勿最小化游戏。OBS 仍需前台控制。","Keep progress collapsed, move CS2 behind other windows, and mute its speaker output during capture without affecting output audio. Do not minimize CS2. OBS requires foreground control."))}
       {toggle("autoNext",tr("自动接续","Auto-start next"),tr("当前批次成功、配置恢复后，沿用本次设置录制新加入的片段。失败或停止时保留待录任务。","Use this session’s settings for waiting clips after successful cleanup. Stop on errors."))}
       {toggle("showFps",tr("录制时显示帧率","Show FPS in recordings"),tr("控制 CS2 右上角帧率显示，下次开始录制时生效。不会改变成片帧率。","Show the CS2 frame counter from the next session. Output FPS is unchanged."))}
       {toggle("closeVideoFirst",tr("关窗时优先关闭视频","Close video first"),tr("内置播放器打开时，点击窗口右上角 × 先返回素材列表。","Close the built-in preview before closing the window."))}
     </SettingsGroup>}
-    {!hidden("完成提醒 录制完成 提示音 音量 声音 托盘 通知 弹窗 sound notifications") && <SettingsGroup title={tr("完成提醒","Recording notifications")}>
+    {!hidden("完成提醒 录制完成 提示音 静音 无 音量 声音 托盘 通知 弹窗 sound notifications") && <SettingsGroup title={tr("完成提醒","Recording notifications")}>
       {pick("results",tr("录制结束时","When finished"),[["auto","单条弹窗，多条小窗","Dialog for one, toast for batches"],["banner","小窗提醒","Toast"],["dialog","弹出结果","Results dialog"],["quiet","仅在队列查看","Queue only"]])}
       {toggle("desktop",tr("托盘通知","Tray notifications"),tr("软件收至系统托盘时显示 Windows 通知。","Notify when minimized to the system tray."))}
-      {pick("soundWhen",tr("播放提示音","Play a sound"),[["always","成功和失败","Success and failure"],["success","仅成功","Success only"],["failure","仅失败","Failure only"],["never","静音","Silent"]])}
-      {pick("sound",tr("提示音","Sound"),[["bell","清铃","Bell"],["water","水滴","Drops"],["keys","琴键","Keys"],["pulse","短音","Pulse"]])}
-      <SettingsRow label={tr("提示音量","Volume")}>
-        <div className="flex items-center gap-3"><input aria-label={tr("提示音量","Volume")} type="range" className="w-28 accent-cs2-accent" min="0" max="100" value={p.volume} onChange={e=>p.update("volume",Number(e.target.value))}/>
-          <span className="w-10 text-xs tabular-nums">{p.volume}%</span>
-          <SettingsButton onClick={()=>playChime()}>{tr("试听","Preview")}</SettingsButton>
-        </div>
-      </SettingsRow>
+      {pick("sound",tr("提示音","Sound"),soundOptions)}
+      {p.sound !== "none" && <>
+        {pick("soundWhen",tr("播放时机","Play sound on"),[["always","成功和失败","Success and failure"],["success","仅成功","Success only"],["failure","仅失败","Failure only"]])}
+        <SettingsRow label={tr("提示音量","Volume")}>
+          <div className="flex w-60 max-w-full items-center gap-3">
+            <input aria-label={tr("提示音量","Volume")} type="range" className="min-w-0 flex-1 accent-cs2-accent"
+              min="0" max="100" value={p.volume} onChange={e=>p.update("volume",Number(e.target.value),tr("提示音量","Volume"))}/>
+            <span className="w-10 text-right text-xs tabular-nums">{p.volume}%</span>
+            <SettingsButton disabled={!p.volume} onClick={()=>playChime()}>{tr("试听","Preview")}</SettingsButton>
+          </div>
+        </SettingsRow>
+      </>}
     </SettingsGroup>}
   </>;
 }

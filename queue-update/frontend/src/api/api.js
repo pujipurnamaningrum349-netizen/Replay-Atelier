@@ -71,6 +71,8 @@ const API = axios.create({
 
 API.interceptors.request.use((config) => {
   const locale = useLocaleStore.getState().locale || "zh";
+  // A stalled local service must not hold the autosave queue indefinitely.
+  if (!config.timeout && /^\/?config$/.test(config.url)) config.timeout = 12000;
   config.headers = config.headers ?? {};
   config.headers["X-CS2-Insight-Locale"] = locale;
   return config;

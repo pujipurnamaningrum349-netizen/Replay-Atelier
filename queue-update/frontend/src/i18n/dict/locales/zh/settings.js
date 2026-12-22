@@ -632,6 +632,6 @@ export default {
   "settings.presetSkyboxDesc": "普通录制与 POV 录制都会使用",
   "settings.presetLaunchDesc": "前 5 条为内置参数，不可移除",
   "settings.presetLaunchNativeDesc": "前 4 条为内置参数；-insecure 不可关闭",
-  "settings.presetConsoleDesc": "录制前依次执行，# 或 // 开头为注释",
+  "settings.presetConsoleDesc": "按顺序执行。点击右侧编辑注释，回车保存，Esc 取消。",
   "settings.presetConsoleNativeDesc": "Demo 加载后自动执行，connect 指令会被忽略",
 };

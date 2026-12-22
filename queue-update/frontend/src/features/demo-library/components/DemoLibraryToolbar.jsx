@@ -1,10 +1,13 @@
 import { useGlass } from "../../../utils/useGlass";
-import { X, Database, FilePlus2, FolderOpen, LayoutGrid, List, Loader2, ScanSearch } from "lucide-react";
+import { X, RefreshCw, Database, FilePlus2, FolderOpen, LayoutGrid, List, Loader2, ScanSearch } from "lucide-react";
 import { useT } from "../../../i18n/useT.js";
 import DemoBatchActionBar from "./DemoBatchActionBar.jsx";
 
 export default function DemoLibraryToolbar({
   compactToggle,
+  onRefresh,
+  newDownload,
+  newAccounts = [],
   onClearQuickFilters,
   onOpenWatchPaths,
   onScan,
@@ -19,6 +22,12 @@ export default function DemoLibraryToolbar({
   const t = useT();
 
   const glass = useGlass();
+  const names = newAccounts.map(a => a.name || a.steam_id).join("、");
+  const notice = [
+    names && t("library.newAccount", { names }),
+    newDownload && t("library.newDownload"),
+  ].filter(Boolean).join(" · ");
+  const refreshLabel = t("library.refreshCurrent");
   const viewBtn = (mode, Icon) => (
     <button
       type="button"
@@ -32,14 +41,24 @@ export default function DemoLibraryToolbar({
   );
   return (
     <div className="demo-library-toolbar flex shrink-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <h1 className="flex items-center gap-2 text-lg font-bold text-cs2-text-primary" title={t("library.pageSubtitle")}>
+      <div className="library-title-row flex min-w-0 items-center gap-2">
+        <h1 className="flex shrink-0 items-center gap-2 text-lg font-bold text-cs2-text-primary" title={t("library.pageSubtitle")}>
           {t("library.pageTitle")}
           <span className="rounded-md bg-cs2-bg-input px-2 py-0.5 text-xs font-medium tabular-nums text-cs2-text-secondary">{libraryTotal ?? "—"}</span>
         </h1>
+        {onRefresh && <>
+          <button type="button" onClick={onRefresh} disabled={libraryLoading || libraryScanning}
+            aria-label={refreshLabel} title={[notice, refreshLabel].filter(Boolean).join(" · ")}
+            className="relative grid size-7 shrink-0 place-items-center rounded-md border border-cs2-border bg-cs2-bg-input text-cs2-text-secondary transition-colors hover:border-cs2-accent/50 hover:text-cs2-accent disabled:opacity-60">
+            <RefreshCw size={14} aria-hidden className={libraryLoading ? "motion-safe:animate-spin" : ""} />
+            {notice && <span aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-cs2-accent" />}
+          </button>
+          <span role="status" aria-live="polite" aria-atomic="true" title={notice || undefined}
+            className="min-w-0 flex-1 truncate text-xs font-semibold text-cs2-accent">{notice}</span>
+        </>}
         {compactToggle}
         {onClearQuickFilters && <button type="button" onClick={onClearQuickFilters}
-          className="inline-flex items-center gap-1 text-xs text-cs2-accent hover:underline">
+          className="inline-flex shrink-0 items-center gap-1 text-xs text-cs2-accent hover:underline">
           <X size={13} />{t("library.clearFilters")}
         </button>}
       </div>

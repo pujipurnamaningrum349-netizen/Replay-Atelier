@@ -332,6 +332,9 @@ async def app_shutdown():
 
     # Delay until the HTTP response has been handed back to the desktop shell.
     if safe_to_exit:
+        from .demo_library_hub import demo_library_hub
+
+        await demo_library_hub.close_streams()
         loop.call_later(0.25, request_server_shutdown)
     return {
         "safe_to_exit": safe_to_exit,

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { LockKeyhole, Search, X } from "lucide-react";
+import { LockKeyhole, Pencil, Search, X } from "lucide-react";
 import { useT } from "../i18n/useT.js";
 import { SettingsRow } from "../pages/settings/SettingsControls.jsx";
 
@@ -21,11 +21,80 @@ function launchChipsFromStored(s) {
 function storedFromLaunchChips(chips) {
   return chips.map(x => String(x).trim()).filter(Boolean).join("\n");
 }
-function consoleChipsFromStored(s) {
-  return String(s ?? "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+// The recorder skips whole # and // lines. Keep notes in that format so
+// presets round-trip through older clients without executing comment text.
+function consoleChipsFromStored(text) {
+  const rows = [];
+  let notes = [];
+  for (const line of String(text ?? "").split(/\r?\n/).map(x => x.trim()).filter(Boolean)) {
+    if (/^(#|\/\/)/.test(line)) notes.push(line);
+    else {
+      rows.push({ line, notes });
+      notes = [];
+    }
+  }
+  if (notes.length) rows.push({ line: "", notes });
+  return rows;
 }
-function storedFromConsoleChips(chips) {
-  return chips.map(x => String(x).trim()).filter(Boolean).join("\n");
+function storedFromConsoleChips(rows) {
+  return rows.flatMap(({ line, notes }) => [...notes, line]).filter(Boolean).join("\n");
+}
+function cleanNote(text) {
+  // Match Python splitlines(), including Unicode separators in pasted text.
+  return text.replace(/[\x00-\x1f\x85\u2028\u2029]+/g, " ").trim();
+}
+function noteFor({ line, notes }, t) {
+  if (notes.length) return notes.map(note => note.replace(/^(#|\/\/)\s*/, "")).join(" · ");
+  const key = {
+    "cl_hud_telemetry_frametime_show 0": "frameTime",
+    "engine_no_focus_sleep 0": "background",
+    "cl_demo_predict 0": "prediction",
+    "fps_max 0": "fps",
+    "cl_trueview_show_status 0": "trueView",
+  }[line.toLowerCase().replace(/\s+/g, " ")];
+  return typeof key === "string" ? t("record.consoleNote." + key) : "";
+}
+
+function ConsoleItem({ row, index, note, onEdit, onRemove }) {
+  const t = useT();
+  const [draft, setDraft] = useState(null);
+  const name = row.line || t("record.consoleStandalone");
+  const label = t("record.consoleEditNote", { arg: name });
+  const save = () => {
+    if (draft !== null && draft !== note) onEdit(cleanNote(draft));
+    setDraft(null);
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-md border border-cs2-border-subtle bg-cs2-bg-input px-2 py-1">
+      <span className="grid size-5 shrink-0 place-items-center rounded bg-cs2-bg-card font-mono text-[10px] text-cs2-text-muted">{row.line ? index + 1 : "#"}</span>
+      <div className="grid min-w-0 flex-1 grid-cols-1 items-center gap-x-3 @min-[28rem]/console:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <code className="break-all text-[11px] font-semibold text-cs2-text-primary">{name}</code>
+        {draft === null ? (
+          <button type="button" title={note || label} aria-label={label} onClick={() => setDraft(note)}
+            className="flex min-w-0 items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs text-cs2-text-secondary hover:bg-cs2-bg-card hover:text-cs2-accent">
+            <span className="min-w-0 break-words">{note || t("record.consoleAddNote")}</span>
+            <Pencil size={12} className="shrink-0" aria-hidden />
+          </button>
+        ) : (
+          <input autoFocus aria-label={label} value={draft} onChange={e => setDraft(e.target.value)}
+            onBlur={save} onKeyDown={e => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter" || e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.key === "Enter") save();
+                else setDraft(null);
+              }
+            }}
+            className="min-w-0 rounded border border-cs2-accent bg-cs2-bg-card px-2 py-1 text-xs text-cs2-text-primary outline-none" />
+        )}
+      </div>
+      <button type="button" className="shrink-0 rounded p-1 text-cs2-text-muted hover:bg-cs2-bg-card hover:text-cs2-text-primary"
+        aria-label={t("record.consoleRemoveAriaLabel", { arg: name })} onClick={onRemove}>
+        <X size={14} aria-hidden />
+      </button>
+    </div>
+  );
 }
 function TagListAddRow({
   draft,
@@ -54,6 +123,7 @@ function CommandCollection({
   searchPlaceholder,
   emptyLabel,
   hasMatches,
+  singleColumn = false,
   children
 }) {
   return <div className="overflow-hidden rounded-lg border border-cs2-border bg-cs2-bg-input/55">
@@ -65,7 +135,7 @@ function CommandCollection({
         </label>
       </div>
       <div className="max-h-48 overflow-y-auto p-2 custom-scrollbar">
-        {hasMatches ? <div className="grid gap-1.5 @min-[42rem]/params:grid-cols-2">{children}</div> : <p className="px-1 py-3 text-center text-[11px] text-cs2-text-muted">{emptyLabel}</p>}
+        {hasMatches ? <div className={singleColumn ? "grid gap-1.5" : "grid gap-1.5 @min-[42rem]/params:grid-cols-2"}>{children}</div> : <p className="px-1 py-3 text-center text-[11px] text-cs2-text-muted">{emptyLabel}</p>}
       </div>
     </div>;
 }
@@ -104,6 +174,7 @@ export default function Cs2LaunchConsoleFields({
   const t = useT();
   const fixedLaunchArgs = FIXED_LAUNCH_ARGS;
   const [launchArgDraft, setLaunchArgDraft] = useState("");
+  const [noteDraft, setNoteDraft] = useState("");
   const [consoleLineDraft, setConsoleLineDraft] = useState("");
   const [launchQuery, setLaunchQuery] = useState("");
   const [consoleQuery, setConsoleQuery] = useState("");
@@ -121,12 +192,9 @@ export default function Cs2LaunchConsoleFields({
   })).filter(({
     line
   }) => !normalizedLaunchQuery || line.toLowerCase().includes(normalizedLaunchQuery)), [editableLaunchChips, launchChips, normalizedLaunchQuery]);
-  const filteredConsoleChips = useMemo(() => consoleChips.map((line, index) => ({
-    line,
-    index
-  })).filter(({
-    line
-  }) => !normalizedConsoleQuery || line.toLowerCase().includes(normalizedConsoleQuery)), [consoleChips, normalizedConsoleQuery]);
+  const filteredConsoleChips = consoleChips.map((row, index) => ({
+    row, index, note: noteFor(row, t),
+  })).filter(({ row, note }) => (row.line + " " + note).toLowerCase().includes(normalizedConsoleQuery));
   const addLaunchChip = useCallback(() => {
     const trimmed = launchArgDraft.trim();
     if (!trimmed || !onCs2ExtraLaunchArgsChange) return;
@@ -144,19 +212,30 @@ export default function Cs2LaunchConsoleFields({
     const cur = launchChipsFromStored(cs2ExtraLaunchArgs);
     onCs2ExtraLaunchArgsChange(storedFromLaunchChips(cur.filter((_, i) => i !== idx)));
   }, [cs2ExtraLaunchArgs, onCs2ExtraLaunchArgsChange]);
-  const addConsoleChip = useCallback(() => {
-    const trimmed = consoleLineDraft.trim();
-    if (!trimmed || !onRecordInjectConsoleLinesChange) return;
-    const cur = consoleChipsFromStored(recordInjectConsoleLines);
-    if (cur.length >= 60) return;
-    onRecordInjectConsoleLinesChange(storedFromConsoleChips([...cur, trimmed]));
+  const saveRows = rows => onRecordInjectConsoleLinesChange?.(storedFromConsoleChips(rows));
+  const addConsoleChip = () => {
+    const line = consoleLineDraft.trim();
+    if (!line || injectExtraCount >= 60) return;
+    const note = cleanNote(noteDraft);
+    const rows = [...consoleChips];
+    if (/^(#|\/\/)/.test(line)) {
+      const notes = [line, ...(note ? ["# " + note] : [])];
+      rows.push({ line: "", notes });
+    } else {
+      const at = rows.at(-1)?.line === "" ? rows.length - 1 : rows.length;
+      rows.splice(at, 0, { line, notes: note ? ["# " + note] : [] });
+    }
+    saveRows(rows);
     setConsoleLineDraft("");
-  }, [consoleLineDraft, recordInjectConsoleLines, onRecordInjectConsoleLinesChange]);
-  const removeConsoleChip = useCallback(idx => {
-    if (!onRecordInjectConsoleLinesChange) return;
-    const cur = consoleChipsFromStored(recordInjectConsoleLines);
-    onRecordInjectConsoleLinesChange(storedFromConsoleChips(cur.filter((_, i) => i !== idx)));
-  }, [recordInjectConsoleLines, onRecordInjectConsoleLinesChange]);
+    setNoteDraft("");
+    setConsoleQuery("");
+  };
+  const editNote = (index, note) => {
+    const rows = [...consoleChips];
+    const { line } = rows[index];
+    rows[index] = { line, notes: note ? ["# " + note] : [] };
+    saveRows(rows);
+  };
   const neutral = layout === "rows";
   const launchControls = <>
       <CommandCollection query={launchQuery} onQueryChange={setLaunchQuery} countLabel={t("record.launchCount", {
@@ -174,19 +253,39 @@ export default function Cs2LaunchConsoleFields({
       </CommandCollection>
       <TagListAddRow draft={launchArgDraft} onDraftChange={setLaunchArgDraft} onAdd={addLaunchChip} placeholder={t("record.launchInputPlaceholder")} addLabel={t("record.launchAddBtn")} disabled={launchChips.length >= 32} />
     </>;
-  const consoleControls = <>
-      <CommandCollection query={consoleQuery} onQueryChange={setConsoleQuery} countLabel={t("record.consoleCount", {
-      n: consoleChips.length
-    })} searchPlaceholder={t("record.consoleSearchPlaceholder")} emptyLabel={consoleQuery.trim() ? t("record.commandNoResults") : t("record.consoleEmpty")} hasMatches={filteredConsoleChips.length > 0}>
-        {filteredConsoleChips.map(({
-        line,
-        index
-      }) => <CommandListItem key={`cc-${index}`} line={line} index={index + 1} tone={neutral ? "neutral" : "console"} removeLabel={t("record.consoleRemoveAriaLabel", {
-        arg: line
-      })} onRemove={() => removeConsoleChip(index)} />)}
+  const fieldClass = "min-w-0 rounded-md border border-cs2-border bg-cs2-bg-input px-3 py-2 text-xs text-cs2-text-primary placeholder:text-cs2-text-muted focus:border-cs2-accent focus:outline-none disabled:opacity-45";
+  const consoleControls = (
+    <div className="@container/console min-w-0 space-y-2">
+      <CommandCollection singleColumn query={consoleQuery} onQueryChange={setConsoleQuery}
+        countLabel={t("record.consoleCount", { n: injectExtraCount })}
+        searchPlaceholder={t("record.consoleSearchPlaceholder")}
+        emptyLabel={consoleQuery.trim() ? t("record.commandNoResults") : t("record.consoleEmpty")}
+        hasMatches={filteredConsoleChips.length > 0}>
+        {filteredConsoleChips.map(({ row, index, note }) => (
+          <ConsoleItem key={index + ":" + row.line} row={row} index={index} note={note}
+            onEdit={value => editNote(index, value)}
+            onRemove={() => saveRows(consoleChips.filter((_, i) => i !== index))} />
+        ))}
       </CommandCollection>
-      <TagListAddRow draft={consoleLineDraft} onDraftChange={setConsoleLineDraft} onAdd={addConsoleChip} placeholder={t("record.consoleInputPlaceholder")} addLabel={t("record.consoleAddBtn")} disabled={consoleChips.length >= 60} />
-    </>;
+      <div className="grid grid-cols-1 gap-2 @min-[28rem]/console:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            addConsoleChip();
+          }
+        }}>
+        <input value={consoleLineDraft} onChange={e => setConsoleLineDraft(e.target.value)} spellCheck={false}
+          aria-label={t("record.consoleInputPlaceholder")} placeholder={t("record.consoleInputPlaceholder")}
+          disabled={injectExtraCount >= 60} className={fieldClass} />
+        <input value={noteDraft} onChange={e => setNoteDraft(e.target.value)}
+          aria-label={t("record.consoleOptionalNote")} placeholder={t("record.consoleOptionalNote")}
+          disabled={injectExtraCount >= 60} className={fieldClass} />
+        <button type="button" disabled={!consoleLineDraft.trim() || injectExtraCount >= 60}
+          className={fieldClass + " font-semibold enabled:hover:border-cs2-accent enabled:hover:text-cs2-accent"}
+          onClick={addConsoleChip}>{t("record.consoleAddBtn")}</button>
+      </div>
+    </div>
+  );
   if (layout === "rows") {
     return <>
         <SettingsRow label={t("record.launchSectionLabel")} description={t("settings.presetLaunchDesc")} tooltip={t("record.launchHint")} stacked>

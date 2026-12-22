@@ -100,19 +100,13 @@ export function useDemoLibraryController({
     if (!resetAccount || temporaryId === undefined) return;
     setFilterOverrides(prev => ({ ...prev, ownerSteamId: undefined, ownerVisit: undefined }));
   }, [resetAccount, temporaryId]);
-  const [newDownload, setNewDownload] = useState(false);
+  const [newDownload, setNewDownload] = useState(0);
+  const downloadRevision = useRef(0);
   const libraryAdvFilters = useMemo(() => {
     const { ownerVisit: _visit, ...filters } = filterOverrides;
     return { ...filters, ownerSteamId };
   }, [filterOverrides, ownerSteamId]);
   const hasLibraryAdvancedFilters = hasActiveLibraryFilters(libraryAdvFilters);
-  const downloadOffPage = libraryPage > 1 || hasLibraryAdvancedFilters || Boolean(librarySearchQ);
-  // A filter change must not disconnect the live stream and drop a download event.
-  const downloadOffPageRef = useRef(downloadOffPage);
-  downloadOffPageRef.current = downloadOffPage;
-  useEffect(() => {
-    if (!downloadOffPage) setNewDownload(false);
-  }, [downloadOffPage]);
   const libraryAdvFiltersKey = useMemo(
     () => JSON.stringify(libraryAdvFilters),
     [libraryAdvFilters],
@@ -132,6 +126,8 @@ export function useDemoLibraryController({
     [libraryAdvFilters,libraryOrder,focusDemo],
   );
 
+  const refreshAccountsRef = useRef(libraryAccounts?.refresh);
+  refreshAccountsRef.current = libraryAccounts?.refresh;
   const libraryRequestRef = useRef(0);
   const refreshDemoLibrary = useCallback(
     async (page = libraryPage, opts = {}) => {
@@ -146,7 +142,7 @@ export function useDemoLibraryController({
           searchQOverride !== undefined ? searchQOverride : librarySearchQ;
         if (effectiveSearch) params.q = effectiveSearch;
         appendFilterParams(params);
-        const { data } = await API.get("/demos/compact", { params });
+        const { data } = await API.get("/demos/compact", { params, timeout: 15000 });
         if (requestId !== libraryRequestRef.current) return;
         const items = data.items || [];
         const pending = data.indexing_ids ?? items.filter(it=>it.status==="indexing").map(it=>it.id);
@@ -165,8 +161,10 @@ export function useDemoLibraryController({
           setLibraryTotal(null);
           setLibraryHasNextPage(items.length === limit);
         }
+        return true;
       } catch {
         // A transient refresh failure must not discard the currently visible page.
+        if (requestId === libraryRequestRef.current) return false;
       } finally {
         if (requestId === libraryRequestRef.current) setLibraryLoading(false);
       }
@@ -176,6 +174,18 @@ export function useDemoLibraryController({
 
   const refreshDemoLibraryRef = useRef(refreshDemoLibrary);
   refreshDemoLibraryRef.current = refreshDemoLibrary;
+
+  const refreshCurrentView = async () => {
+    // Only acknowledge updates visible at click time, never a later arrival.
+    void libraryAccounts?.refresh?.();
+    const refreshed = await refreshDemoLibrary(libraryPage);
+    if (refreshed) {
+      setNewDownload(current => current === newDownload ? 0 : current);
+      libraryAccounts?.acknowledgeAccounts?.();
+    } else if (refreshed === false) {
+      setProgressText(t("library.refreshFailed"), { isError: true });
+    }
+  };
 
   const handleLibrarySearchSubmit = useCallback(() => {
     const next = librarySearchInput.trim();
@@ -208,7 +218,10 @@ export function useDemoLibraryController({
       if (event?.type === "library") {
         try {
           const reason = JSON.parse(event.data).reason;
-          if (reason === "download") setNewDownload(downloadOffPageRef.current);
+          if (reason === "download") {
+            setNewDownload(++downloadRevision.current);
+            void refreshAccountsRef.current?.();
+          }
         } catch { /* Refresh on older event formats as well. */ }
       }
       if (debounce != null) return;
@@ -305,7 +318,8 @@ export function useDemoLibraryController({
     setLibraryScanning(true);
     try {
       const { data } = await API.post("/demos/scan");
-      await refreshDemoLibrary(libraryPage, { manageLoading: false });
+      void refreshAccountsRef.current?.();
+      await refreshDemoLibraryRef.current(libraryPageRef.current, { manageLoading: false });
       const discovered = data?.discovered_count;
       setProgressText(
         typeof discovered === "number" && discovered > 0
@@ -322,7 +336,7 @@ export function useDemoLibraryController({
     } finally {
       setLibraryScanning(false);
     }
-  }, [libraryPage, refreshDemoLibrary, setProgressText, t]);
+  }, [setProgressText, t]);
 
   const handleDeleteDemo = useCallback(
     async (id) => {
@@ -611,7 +625,8 @@ export function useDemoLibraryController({
     setLibraryPage,
     libraryHasNextPage,
     libraryTotal,
-    newDownload,
+    newDownload: Boolean(newDownload),
+    refreshCurrentView,
     selectedLibraryDemoIds,
     setSelectedLibraryDemoIds,
     libraryDemoIdsByIndex,

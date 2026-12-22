@@ -130,7 +130,7 @@ export default function RecordedVideoRow({ item, categories, onChanged, onDateCh
   const inRouter = useInRouterContext();
   const [restoreError,setRestoreError] = useState("");
   const matchTime = item.match_date ? localDate(item.match_date) : item.estimated_match_date
-    ? localDate(item.estimated_match_date).slice(0,16)+(en?" (est.)":"（估算）") : (en ? "Unknown" : "未记录");
+    ? localDate(item.estimated_match_date).slice(0,16) : (en ? "Unknown" : "未记录");
   async function saveDate(e) {
     e.preventDefault();
     if (saving) return;

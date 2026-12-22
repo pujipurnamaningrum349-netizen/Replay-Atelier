@@ -1,3 +1,4 @@
+import { reportSetting } from "../../stores/settingNotice";
 import { insertIndex, dropAfter } from "../../utils/dropPosition";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, GripVertical, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
@@ -30,6 +31,7 @@ export default function LibraryAccounts({ directory, hidden }) {
   async function save(...args) {
     setError("");
     const code = await change(...args);
+    reportSetting(args[0] === "default" ? label : title, code ? "error" : "saved");
     if (code) {
       setError(errors[code] || (en ? "Could not save changes. Try again." : "未能保存账号设置，请重试。"));
       if (code === "removed") setRestoreOpen(true);

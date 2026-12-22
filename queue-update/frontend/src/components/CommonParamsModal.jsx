@@ -1,3 +1,4 @@
+import { reportSetting } from "../stores/settingNotice";
 import { WorkspaceLayer } from "./ui/WorkspaceBounds.jsx";
 import { DEFAULT_REPLAY_HOLD_SEC } from "../utils/recordingPacing.js";
 import { useAutosave } from "../hooks/useAutosave.js";
@@ -183,7 +184,13 @@ export default function CommonParamsModal({
       preset: currentPreset(),
       warmupOpts
     };
-    const result = await onSaveAllCommonParams(snapshot.preset, { autosave: true });
+    let result;
+    try {
+      result = await onSaveAllCommonParams(snapshot.preset, { autosave: true });
+    } catch (error) {
+      result = { ok: false, error: error?.message };
+    }
+    reportSetting(["录制预设", "Recording preset"], result?.ok ? "saved" : "error");
     setSaveState(result?.ok ? "saved" : "error");
     if (!result?.ok && result?.error) setSaveError(String(result.error));
     if (result?.ok) {

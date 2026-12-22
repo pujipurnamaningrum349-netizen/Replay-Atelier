@@ -632,6 +632,6 @@ export default {
   "settings.presetSkyboxDesc": "Used by normal and POV recordings",
   "settings.presetLaunchDesc": "The first 5 are built in and cannot be removed",
   "settings.presetLaunchNativeDesc": "The first 4 are built in; -insecure cannot be turned off",
-  "settings.presetConsoleDesc": "Run in order before recording; # or // starts a comment",
+  "settings.presetConsoleDesc": "Commands run in order. Click a comment to edit it. Enter saves and Esc cancels.",
   "settings.presetConsoleNativeDesc": "Run after the demo loads; connect commands are ignored",
 };

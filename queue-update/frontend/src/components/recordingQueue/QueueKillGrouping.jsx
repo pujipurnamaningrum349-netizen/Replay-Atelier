@@ -77,9 +77,9 @@ export default function QueueKillGrouping({ item, plan, globalPacing, disabled, 
         <Segmented ariaLabel={t("queue.grouping")} value={mode} disabled={disabled}
           onChange={(value) => save(value === "auto" ? null : value === "all" ? "all" : [])}
           options={[
+            { value: "auto", label: t("queue.groupAuto"), title: t("queue.groupThreshold", { seconds: threshold }) },
             { value: "split", label: t("queue.groupSplit") },
             { value: "all", label: t("queue.groupAll") },
-            { value: "auto", label: t("queue.groupAuto"), title: t("queue.groupThreshold", { seconds: threshold }) },
           ]} />
       </div>
       <div role="group" aria-label={t("queue.groupHelp")} className="flex max-h-36 flex-wrap gap-x-4 gap-y-1 overflow-auto p-1">

@@ -24,22 +24,36 @@ def _debounce_seconds() -> float:
 class DemoLibraryHub:
     """内存 pub/sub；notify 在服务端防抖，避免批量入库时 SSE 洪泛。"""
 
-    __slots__ = ("_lock", "_subs", "_deb_lock", "_deb_gen", "_flush_task")
+    __slots__ = ("_lock", "_subs", "_deb_lock", "_deb_gen", "_flush_task", "_closed")
 
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
-        self._subs: list[asyncio.Queue[str]] = []
+        self._subs: list[asyncio.Queue[str | None]] = []
+        self._closed = False
         self._deb_lock = asyncio.Lock()
         self._deb_gen = 0
         self._flush_task: Optional[asyncio.Task[None]] = None
 
-    async def subscribe(self) -> asyncio.Queue[str]:
-        q: asyncio.Queue[str] = asyncio.Queue(maxsize=64)
+    async def subscribe(self) -> asyncio.Queue[str | None]:
+        q: asyncio.Queue[str | None] = asyncio.Queue(maxsize=64)
         async with self._lock:
-            self._subs.append(q)
+            if self._closed:
+                q.put_nowait(None)
+            else:
+                self._subs.append(q)
         return q
 
-    async def unsubscribe(self, q: asyncio.Queue[str]) -> None:
+    async def close_streams(self) -> None:
+        """Wake idle SSE readers before uvicorn waits for connections to drain."""
+        async with self._lock:
+            self._closed = True
+            for q in self._subs:
+                while not q.empty():
+                    q.get_nowait()
+                q.put_nowait(None)
+            self._subs.clear()
+
+    async def unsubscribe(self, q: asyncio.Queue[str | None]) -> None:
         async with self._lock:
             try:
                 self._subs.remove(q)
@@ -81,15 +95,10 @@ class DemoLibraryHub:
                 try:
                     q.put_nowait(msg)
                 except asyncio.QueueFull:
-                    try:
-                        while True:
-                            q.get_nowait()
-                    except asyncio.QueueEmpty:
-                        break
-                    try:
-                        q.put_nowait(msg)
-                    except asyncio.QueueFull:
-                        pass
+                    # Coalesce this slow subscriber without skipping the others.
+                    while not q.empty():
+                        q.get_nowait()
+                    q.put_nowait(msg)
         except Exception as e:  # noqa: BLE001
             logger.warning("demo library hub emit failed: %s", e)
 

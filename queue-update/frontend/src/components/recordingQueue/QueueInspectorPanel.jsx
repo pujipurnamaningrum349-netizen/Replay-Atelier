@@ -1,7 +1,7 @@
 import { DEFAULT_REPLAY_HOLD_SEC } from "../../utils/recordingPacing.js";
 import { useState as useHoldState } from "react";
 import { groupedReplayOption, usesGroupedReplays } from "../../utils/groupedCompilationReplays";
-import { AlertTriangle, ChevronDown, ChevronUp, Info, Monitor, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Info, Link2, RotateCcw, Save, Monitor, Trash2, X } from "lucide-react";
 import { noticeKey, useMissingInputNotice, useQueueNotices } from "../../stores/queueNotices";
 import { BACKEND_DEFAULT_PACING, useRecordingQueue } from "../../stores/recordingQueueStore";
 import { useT } from "../../i18n/useT.js";
@@ -198,53 +198,56 @@ export default function QueueInspectorPanel({
     </SettingsRow>
   );
 
+  const pacingActions = (patch, edited, statusKey, description) => {
+    const saveLabel = locale === "en" ? "Set as default" : "设为默认";
+    const resetLabel = t("queue.paceReset");
+    const inherited = t("queue.paceInherited");
+    const keys = Object.keys(patch);
+    const save = async () => {
+      setHoldStatus({ pending: true });
+      try {
+        await saveReplayHold(patch);
+        const saved = useRecordingQueue.getState().queue.find(q => q.id === item.id);
+        if (saved?.pacing_override === po) clearItemPacingKeys(item.id, keys);
+        setHoldStatus(null);
+      } catch {
+        setHoldStatus({ error: statusKey });
+      }
+    };
+    const button = "grid size-7 place-items-center rounded-md text-cs2-text-secondary hover:bg-cs2-accent-soft hover:text-cs2-accent disabled:opacity-50";
+    return (
+      <div className="relative flex w-[60px] shrink-0 items-center justify-end gap-1">
+        {edited ? <>
+          {saveReplayHold && (
+            <button type="button" className={button} title={saveLabel} aria-label={saveLabel}
+              disabled={disabled || holdStatus?.pending} onClick={save}>
+              <Save size={15} aria-hidden />
+            </button>
+          )}
+          <button type="button" className={button} title={[resetLabel, description].filter(Boolean).join(" · ")}
+            aria-label={resetLabel} disabled={disabled || holdStatus?.pending}
+            onClick={() => { setHoldStatus(null); clearItemPacingKeys(item.id, keys); }}>
+            <RotateCcw size={15} aria-hidden />
+            {description && <span className="sr-only">{description}</span>}
+          </button>
+        </> : (
+          <span title={inherited} className="grid size-7 place-items-center text-cs2-text-muted">
+            <Link2 size={15} aria-hidden /><span className="sr-only">{inherited}</span>
+          </span>
+        )}
+        {holdStatus?.error === statusKey && (
+          <span role="alert" className="absolute right-0 top-full whitespace-nowrap text-xs text-cs2-fail">{locale === "en" ? "Save failed" : "保存失败"}</span>
+        )}
+      </div>
+    );
+  };
+
   const holdRow = (preKey, postKey, pre, post, preLabelKey, postLabelKey) => {
     const edited = po[preKey] != null || po[postKey] != null;
     const statusKey = item.id + preKey;
     return (
       <SettingsRow indent label={t("settings.presetHoldLabel")} description={t("queue.povHoldDesc")}>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
-          <div className="flex shrink-0 items-center justify-end gap-1">
-            {edited ? (
-              <>
-                {saveReplayHold ? (
-                  <SettingsButton
-                    variant="ghost"
-                    className="!text-cs2-accent hover:!bg-cs2-accent-soft"
-                    disabled={disabled || holdStatus?.pending}
-                    onClick={async () => {
-                      setHoldStatus({ pending: true });
-                      try {
-                        await saveReplayHold({ [preKey]: pre, [postKey]: post });
-                        const saved = useRecordingQueue.getState().queue.find((q) => q.id === item.id);
-                        if (saved?.pacing_override === po) clearItemPacingKeys(item.id, [preKey, postKey]);
-                        setHoldStatus(null);
-                      } catch {
-                        setHoldStatus({ error: statusKey });
-                      }
-                    }}
-                  >
-                    {locale === "en" ? "Set as default" : "设为默认"}
-                  </SettingsButton>
-                ) : null}
-                <SettingsButton
-                  variant="ghost"
-                  disabled={disabled || holdStatus?.pending}
-                  onClick={() => {
-                    setHoldStatus(null);
-                    clearItemPacingKeys(item.id, [preKey, postKey]);
-                  }}
-                >
-                  {t("queue.paceReset")}
-                </SettingsButton>
-              </>
-            ) : (
-              <span className="text-xs text-cs2-text-muted">{t("queue.paceInherited")}</span>
-            )}
-          </div>
-          {holdStatus?.error === statusKey ? (
-            <span role="alert" className="text-xs text-cs2-fail">{locale === "en" ? "Save failed" : "保存失败"}</span>
-          ) : null}
           <div className="flex shrink-0 items-center justify-end gap-2 @min-[560px]/setting:w-[196px]">
             <NumberInput
               key={`${item.id}:${preKey}`}
@@ -273,6 +276,7 @@ export default function QueueInspectorPanel({
               onChange={(n) => typeof n === "number" && commit({ [postKey]: clamp(n, 0, 5) })}
             />
           </div>
+          {pacingActions({ [preKey]: pre, [postKey]: post }, edited, statusKey)}
         </div>
       </SettingsRow>
     );
@@ -345,52 +349,6 @@ export default function QueueInspectorPanel({
               return (
                 <SettingsRow key={field.key} label={t(field.labelKey)} description={t(field.descKey)}>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
-                    <div className="flex shrink-0 items-center justify-end gap-1">
-                      {edited ? (
-                        <>
-                          {saveReplayHold ? (
-                            <SettingsButton
-                              variant="ghost"
-                              className="!text-cs2-accent hover:!bg-cs2-accent-soft"
-                              title={t("queue.paceEdited", { value: fallback })}
-                              disabled={disabled || holdStatus?.pending}
-                              onClick={async () => {
-                                setHoldStatus({ pending: true });
-                                try {
-                                  await saveReplayHold({ [field.key]: currentValue });
-                                  const saved = useRecordingQueue.getState().queue.find((q) => q.id === item.id);
-                                  if (saved?.pacing_override === po) clearItemPacingKeys(item.id, [field.key]);
-                                  setHoldStatus(null);
-                                } catch {
-                                  setHoldStatus({ error: statusKey });
-                                }
-                              }}
-                            >
-                              {locale === "en" ? "Set as default" : "设为默认"}
-                            </SettingsButton>
-                          ) : (
-                            <span className="whitespace-nowrap text-[11px] text-cs2-accent">
-                              {t("queue.paceEdited", { value: fallback })}
-                            </span>
-                          )}
-                          <SettingsButton
-                            variant="ghost"
-                            disabled={disabled || holdStatus?.pending}
-                            onClick={() => {
-                              setHoldStatus(null);
-                              clearItemPacingKeys(item.id, [field.key]);
-                            }}
-                          >
-                            {t("queue.paceReset")}
-                          </SettingsButton>
-                        </>
-                      ) : (
-                        <span className="text-xs text-cs2-text-muted">{t("queue.paceInherited")}</span>
-                      )}
-                    </div>
-                    {holdStatus?.error === statusKey ? (
-                      <span role="alert" className="text-xs text-cs2-fail">{locale === "en" ? "Save failed" : "保存失败"}</span>
-                    ) : null}
                     <div className="flex shrink-0 items-center justify-end gap-2 @min-[560px]/setting:w-[196px]">
                       <NumberInput
                         key={`${item.id}:${field.key}`}
@@ -408,6 +366,7 @@ export default function QueueInspectorPanel({
                         }}
                       />
                     </div>
+                    {pacingActions({ [field.key]: currentValue }, edited, statusKey, t("queue.paceEdited", { value: fallback }))}
                   </div>
                 </SettingsRow>
               );

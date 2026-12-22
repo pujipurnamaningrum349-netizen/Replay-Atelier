@@ -1,3 +1,4 @@
+import { reportSetting } from "../stores/settingNotice";
 import CancelObsSetup from "../components/settings/CancelObsSetup";
 import { insertIndex, dropAfter, nearestCard } from "../utils/dropPosition";
 import { RecordingTools } from "../components/recordingQueue/RecordingTools";
@@ -92,7 +93,9 @@ export default function RecordingQueuePage() {
     setCaptureSaveError(false);
     try {
       await s.saveRecordingCaptureDefaults(capture);
+      reportSetting(["录制参数", "Capture defaults"]);
     } catch {
+      reportSetting(["录制参数", "Capture defaults"], "error");
       setCaptureSaveError(true);
     } finally {
       setSavingCapture(false);

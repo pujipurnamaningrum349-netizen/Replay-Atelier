@@ -27,6 +27,8 @@ import { ensureClientClipUidsOnClips } from "./utils/clipClientUid";
 import {
   isFreezeToDeathCompilation,
 } from "./utils/freezeToDeathRoundFilter";
+import SettingNotice from "./components/SettingNotice";
+import { reportSetting } from "./stores/settingNotice";
 import { progressToastShowsBusy } from "./utils/progressToast";
 import { findLocalDemoPlayer, playerIdentityKey } from "./utils/playerIdentity.js";
 import {
@@ -263,6 +265,7 @@ export default function App() {
     libraryHasNextPage,
     libraryTotal,
     newDownload,
+    refreshCurrentView,
     selectedLibraryDemoIds,
     setSelectedLibraryDemoIds,
     libraryDemoIdsByIndex,
@@ -796,6 +799,7 @@ export default function App() {
     const store = useRecordingQueue.getState();
     store.setPresetPacing(patch);
     store.setGlobalPacing(patch);
+    reportSetting(["默认录制节奏", "Default recording timing"]);
   }, []);
   const saveQueueWarmup = useCallback(async patch => {
     const next = { ...savedRecordWarmupDefaultsRef.current, ...patch };
@@ -820,6 +824,7 @@ export default function App() {
       setRecordingSkybox("default");
     }
     setSavedMapAppearanceDefaults({ mapMaterial: nextMaterial, weatherEffect: nextWeather });
+    reportSetting(["默认画面效果", "Default appearance"]);
     setCommonParamsRefreshKey((k) => k + 1);
   }, []);
 
@@ -1568,6 +1573,7 @@ export default function App() {
     uploadedDemos,
     libraryTotal,
     newDownload,
+    refreshCurrentView,
     handleAiModeChange,
     obsConfig,
     setObsConfig,
@@ -1824,6 +1830,7 @@ export default function App() {
           </div>
         </div>
 
+        <SettingNotice />
         {showGlobalNotice ? (
           <div
             className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6"
