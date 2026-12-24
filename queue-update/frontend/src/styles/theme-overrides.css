@@ -115,11 +115,11 @@
 }
 
 .app-sidebar {
-  transition: width 180ms cubic-bezier(0.2, 0, 0, 1);
+  contain: style;
 }
 
 .app-sidebar[data-resizing="true"] {
-  transition: none;
+  will-change: width;
 }
 
 /* 饰品预览使用明确的主题实体底，避免渐变和透明叠色在亮暗模式下产生色偏。 */

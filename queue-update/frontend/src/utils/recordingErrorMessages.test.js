@@ -37,4 +37,16 @@ describe("recordingErrorMessage", () => {
   it("does not expose an unknown raw backend error", () => {
     expect(recordingErrorMessage({ error: "some internal english failure" }, t)).toBe("UNKNOWN");
   });
+
+  it("shows HLAE weather and VPK setup error details instead of a generic CS2 message", () => {
+    expect(recordingErrorMessage({
+      recording_engine: "hlae",
+      error_code: "HLAE_WEATHER_RESOURCE_FAILED",
+      error: "天气效果运行 VPK 生成失败：de_mirage 版本不匹配",
+    }, t)).toBe("天气效果运行 VPK 生成失败：de_mirage 版本不匹配");
+    expect(recordingErrorMessage({
+      recording_engine: "hlae",
+      error: "天气效果运行 VPK 生成失败：de_mirage 版本不匹配",
+    }, t)).toBe("天气效果运行 VPK 生成失败：de_mirage 版本不匹配");
+  });
 });

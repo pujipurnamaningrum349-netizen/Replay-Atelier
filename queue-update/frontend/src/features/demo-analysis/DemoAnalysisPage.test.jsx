@@ -1149,7 +1149,8 @@ describe("DemoAnalysisPage Insight Agent flow", () => {
     expect(within(packs).getByText("ZywOo × 25")).toBeTruthy();
     fireEvent.click(within(packs).getAllByRole("button", { name: "加入队列" })[0]);
     expect(shell.handleAddClipToQueue).toHaveBeenCalledWith("all-kills");
-    fireEvent.click(within(packs).getByRole("button", { name: /已加入，点击移出录制队列/ }));
+    expect(within(packs).getByRole("link", { name: "已加入，前往录制队列" }).getAttribute("href")).toBe("/queue");
+    fireEvent.click(within(packs).getByRole("button", { name: "移出录制队列" }));
     expect(shell.handleDequeueClip).toHaveBeenCalledWith("all-deaths");
 
     expect(view.container.querySelectorAll(".analysis-list-surface [data-category='compilation']")).toHaveLength(0);
@@ -1246,7 +1247,7 @@ describe("DemoAnalysisPage Insight Agent flow", () => {
         kill_count: 1,
         context_tags: [],
       }],
-      regularSelectableTotal: 1,
+      selectableClipUids: new Set(["clip-1"]),
       canAddCurrentPlayerHighlights: true,
       canAddCurrentPlayerFails: true,
     });
@@ -1257,6 +1258,8 @@ describe("DemoAnalysisPage Insight Agent flow", () => {
     expect(dockedActionBar.className).not.toContain("sticky");
     expect(dockedActionBar.parentElement?.className).toContain("analysis-center-surface");
     const selectAll = screen.getByRole("button", { name: "全选" });
+    fireEvent.click(selectAll);
+    expect(shell.handleSelectAll).toHaveBeenCalledWith(shell.clips);
     const deselectAll = screen.getByRole("button", { name: "取消" });
     const addPlayerHighlights = screen.getByRole("button", { name: "ZywOo 的全部高光入队" });
     const addPlayerFails = screen.getByRole("button", { name: "ZywOo 的全部下饭入队" });

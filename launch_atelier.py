@@ -46,6 +46,16 @@ def running_atelier() -> bool:
         return False
 
 
+def is_new_workspace(root: Path) -> bool:
+    # Check before the backend creates its database and default configuration.
+    markers = ("cs2-insight.config.json", "cs2-insight.db", "library-accounts.json")
+    return not (root / "backend/config.json").exists() and not any(
+        (folder / marker).exists()
+        for folder in (root / "local-data", root / "data", root)
+        for marker in markers
+    )
+
+
 def main() -> int:
     open_browser = "--no-browser" not in sys.argv
     if port_open():
@@ -60,6 +70,7 @@ def main() -> int:
     env = os.environ.copy()
     env.update(
         CS2_INSIGHT_ATELIER="1", CS2_INSIGHT_HOST="127.0.0.1", CS2_INSIGHT_PORT=str(PORT),
+        CS2_INSIGHT_FIRST_SETUP="1" if is_new_workspace(ROOT) else "0",
         CS2_INSIGHT_DATA_DIR=str(data), CS2_INSIGHT_CONFIG=str(data / "cs2-insight.config.json"),
         CS2_INSIGHT_BUNDLE_DATA_DIR=str(ROOT / "data"),
         CS2_INSIGHT_LOG_DIR=str(data / "logs"), PYTHONUNBUFFERED="1",

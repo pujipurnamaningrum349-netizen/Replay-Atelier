@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   put: vi.fn(),
   consoleProps: null,
+  toolbarProps: null,
   draftPanelProps: null,
   materialProps: null,
   translate: (key) => key,
@@ -53,7 +54,10 @@ vi.mock("./montage/MontageStyleConsole", () => ({
   },
 }));
 vi.mock("./montage/MontageWorkbenchPanels", () => ({
-  MontageWorkbenchToolbar: () => null,
+  MontageWorkbenchToolbar: props => {
+    mocks.toolbarProps = props;
+    return null;
+  },
   MontageOrchestrationTimeline: () => null,
   MontageMaterialPoolCard: (props) => {
     mocks.materialProps = props;
@@ -69,6 +73,7 @@ describe("MontageWorkbenchDrawer", () => {
     mocks.put.mockReset();
     desktopBridgeMock.chooseDirectory.mockReset();
     mocks.consoleProps = null;
+    mocks.toolbarProps = null;
     mocks.draftPanelProps = null;
     mocks.materialProps = null;
     mocks.post.mockResolvedValue({ data: {} });
@@ -256,6 +261,30 @@ describe("MontageWorkbenchDrawer", () => {
     });
   });
 
+  it("syncs the toolbar, output preview and draft filename without duplicating the extension", async () => {
+    mocks.get.mockImplementation(async url => {
+      if (url === "/config") return { data: { montage_export_dir: "D:/videos" } };
+      if (url === "/recorded-clips") return { data: { items: [] } };
+      return { data: { ok: true } };
+    });
+    render(<MemoryRouter><MontageWorkbenchDrawer open layout="page" onClose={() => {}} /></MemoryRouter>);
+    await waitFor(() => expect(mocks.consoleProps?.outputDir).toBe("D:/videos"));
+    act(() => mocks.toolbarProps.onRenameVideo(" 育苗小学精选.mp4 "));
+    expect(mocks.toolbarProps.montageTitle).toBe("育苗小学精选");
+    expect(mocks.consoleProps.fullOutputPathPreview).toBe("D:/videos/育苗小学精选.mp4");
+    expect(mocks.toolbarProps.autosaveLabel).toBe("montage.autosaveDirty");
+    for (const invalid of ["  ", ".mp4", "D:/clip", "a?b", "NUL", "x".repeat(237)]) {
+      act(() => mocks.toolbarProps.onRenameVideo(invalid));
+      expect(mocks.consoleProps.outputFilename).toBe("育苗小学精选.mp4");
+    }
+    await act(async () => { await mocks.toolbarProps.onSaveDraft(""); });
+    expect(mocks.post).toHaveBeenCalledWith("/montage/projects", expect.objectContaining({
+      name: "育苗小学精选", output_filename: "育苗小学精选.mp4",
+    }));
+    act(() => mocks.consoleProps.onOutputFilenameChange("反向同步.mp4"));
+    expect(mocks.toolbarProps.montageTitle).toBe("反向同步");
+  });
+
   it("restores a saved draft and skips source clips that no longer exist", async () => {
     mocks.get.mockImplementation((url) => {
       if (url === "config/ffmpeg-check") return Promise.resolve({ data: { ok: true } });
@@ -298,6 +327,10 @@ describe("MontageWorkbenchDrawer", () => {
     });
 
     await waitFor(() => expect(mocks.consoleProps.outputFilename).toBe("saved_ace.mp4"));
+    expect(mocks.toolbarProps.montageTitle).toBe("saved_ace");
+    act(() => mocks.toolbarProps.onRenameVideo("Dust2 ACE"));
+    expect(mocks.toolbarProps.montageTitle).toBe("Dust2 ACE");
+    expect(mocks.toolbarProps.saveDraftNameFallback).toBe("Saved ACE");
     expect(mocks.consoleProps.bgmPath).toBe("D:\\Music\\ace.mp3");
     expect(mocks.consoleProps.bgmVolume).toBe(85);
     expect(mocks.consoleProps.clips.map((clip) => clip.id)).toEqual([5]);

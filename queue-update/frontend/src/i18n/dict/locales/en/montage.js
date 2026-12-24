@@ -383,6 +383,8 @@ export default {
   "montage.autosaveSaved": "Draft saved",
   "montage.workbenchSubtitle": "Montage workbench",
   "montage.projectNameLabel": "Video name:",
+  "montage.editVideoName": "Edit video name",
+  "montage.invalidVideoName": "Enter a valid filename of up to 236 characters without a folder path.",
   "montage.poolTitle": "Asset pool",
   "montage.poolControlsTitle": "Filters & batch actions",
   "montage.poolControlsCount": "{n} items",

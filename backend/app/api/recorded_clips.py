@@ -47,6 +47,7 @@ async def recorded_clip_edit_source(clip_id: int):
         raise HTTPException(409, "demo_missing")
 
     source = {"path": working, "filename": row.get("demo_filename") or demo.get("filename"),
+              "demo_paths": [p for p in paths if p],
               "demo_id": demo.get("id") or row.get("library_demo_id"),
               "has_input": demo.get("has_player_keyboard_input")}
     steam_id = str(row.get("target_steam_id") or row.get("steamid") or "")

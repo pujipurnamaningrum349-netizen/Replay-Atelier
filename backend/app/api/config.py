@@ -102,6 +102,8 @@ def get_config(request: Request):
 
     data["effective_locale"] = resolve_effective_locale(data.get("locale", "auto"))
     data.update(get_local_steam_accounts(request))
+    if application_state.first_setup is not None and is_desktop_peer(request.client.host if request.client else ""):
+        data["first_setup"] = application_state.first_setup
     return data
 
 

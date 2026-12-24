@@ -11,6 +11,16 @@ beforeEach(() => {
   usePlayerPreference.setState({ player: "builtin" });
 });
 const clip = { recording_engine:"hlae", _queueItem:{clipData:{duration_sec:92.7, round:6, kill_count:5, category:"highlight"}} };
+it("reports default weather once per map and only for saved clips", () => {
+  const saved = { ...clip, success: true, weather_fallback_map: "de_mirage",
+    recovery: { player_config_restore_state: "restored", player_config_checked_files: 49 } };
+  render(<RecordingResultModal open results={[
+    { ...saved, request_id: "a" }, { ...saved, request_id: "b" },
+    { ...clip, request_id: "c", success: false, weather_fallback_map: "de_train", error: "failed" },
+  ]}/>);
+  expect(screen.getByText(/使用原版天气/).textContent).toMatch(/^mirage 当前版本/);
+  expect(screen.queryByText(/无法确认玩家配置是否已恢复/)).toBeNull();
+});
 it("keeps an unsuccessful batch out of saved duration", () => {
   render(<RecordingResultModal open results={[{...clip,success:false,error_code:"RECORDING_CONFIG_RESTORE_REQUIRED",error:"pending"}]}/>);
   expect(screen.getByText(/录制失败 · 0 个视频已保存/)).toBeTruthy();

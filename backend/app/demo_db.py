@@ -2167,8 +2167,16 @@ class DemoDB:
             return cur.rowcount > 0
 
     async def download_signatures(self) -> dict[Path, tuple[int, int, int]]:
+        # A saved file signature alone does not mean the demo made it into
+        # the library. Reconsider missing and pending rows once on startup.
         async with aiosqlite.connect(self.db_path) as conn:
-            async with conn.execute("SELECT path, size_bytes, mtime_ns, birth_ns FROM watched_downloads") as cursor:
+            async with conn.execute("""
+                SELECT w.path, w.size_bytes, w.mtime_ns, w.birth_ns
+                FROM watched_downloads w
+                LEFT JOIN demo_files d ON d.path = w.path
+                WHERE lower(substr(w.path, -4)) <> '.dem'
+                   OR (d.status <> 'pending' AND d.file_size = w.size_bytes)
+            """) as cursor:
                 return {Path(p): (size, modified, birth) for p, size, modified, birth in await cursor.fetchall()}
 
     async def remember_downloads(self, files: dict[Path, tuple[int, int, int]]) -> None:

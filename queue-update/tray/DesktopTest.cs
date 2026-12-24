@@ -30,14 +30,30 @@ internal sealed partial class AtelierWindow {
     async Task TestWindow() {
         try {
             Ensure(closeMode=="exit", "Direct exit by default");
+            Ensure(!desktopDark && splash.BackColor == LightBackground && dialogSurface == LightCaption && browser.DefaultBackgroundColor == LightBackground && !timeline.DarkTheme, "Light theme by default when no saved theme exists");
             Ensure(splash.ArtWidth > 0, "School splash loaded");
             foreach (var size in new[] {new Size(1350,920),new Size(820,610)}) {
                 Size = size;
                 using (var bitmap = new Bitmap(splash.Width,splash.Height)) {
                     splash.DrawToBitmap(bitmap, splash.ClientRectangle);
-                    bitmap.Save(Path.Combine(Root, "school-" + size.Width + ".png"),System.Drawing.Imaging.ImageFormat.Png);
+                    bitmap.Save(Path.Combine(Root, "school-light-" + size.Width + ".png"),System.Drawing.Imaging.ImageFormat.Png);
                 }
             }
+            UpdateCaptionTheme(true, DarkCaption, DarkForeground);
+            Size = new Size(1350, 920);
+            using (var bitmap = new Bitmap(splash.Width,splash.Height)) {
+                splash.DrawToBitmap(bitmap, splash.ClientRectangle);
+                bitmap.Save(Path.Combine(Root, "school-dark-1350.png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Directory.CreateDirectory(Data);
+            File.WriteAllText(ThemeFile, "dark");
+            Ensure(ReadStoredTheme(), "Reads persisted dark theme");
+            File.WriteAllText(ThemeFile, "light");
+            Ensure(!ReadStoredTheme(), "Reads persisted light theme");
+            File.WriteAllText(ThemeFile, "invalid");
+            Ensure(!ReadStoredTheme(), "Invalid theme falls back to light");
+            File.Delete(ThemeFile);
+            UpdateCaptionTheme(false, LightCaption, LightForeground);
             var start = new ProcessStartInfo(Path.GetFullPath(Path.Combine(Root, @"..\..\..\python\python.exe")),
                 "-I ..\\MockServer.py") { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true };
             start.EnvironmentVariables["CS2_INSIGHT_INSTANCE_ID"]=instance;
@@ -52,6 +68,12 @@ internal sealed partial class AtelierWindow {
             browser.Source = Home;
             await ready.Task;
             Ensure(softwareRendering, "Opt-in compatibility mode starts");
+            await browser.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('atelier-theme|dark|#191918|#f4f1eb')");
+            await WaitUntil(()=>desktopDark && File.Exists(ThemeFile) && File.ReadAllText(ThemeFile)=="dark");
+            Ensure(splash.BackColor == DarkBackground && timeline.DarkTheme && browser.DefaultBackgroundColor == DarkBackground, "Dark theme message persists and updates splash");
+            await browser.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('atelier-theme|light|#f7f8fa|#16181d')");
+            await WaitUntil(()=>!desktopDark && File.Exists(ThemeFile) && File.ReadAllText(ThemeFile)=="light");
+            Ensure(splash.BackColor == LightBackground && !timeline.DarkTheme && browser.DefaultBackgroundColor == LightBackground, "Light theme message persists and updates splash");
             LogCaption();
             var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
             foreach(bool dark in new[]{false,true}) {

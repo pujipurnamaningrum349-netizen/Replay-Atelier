@@ -54,6 +54,10 @@ class ChromaMainMapError(RuntimeError):
     """A main-map manifest, source, payload, or output failed validation."""
 
 
+class MainMapVersionMismatch(ChromaMainMapError):
+    """The installed map matches none of the pinned source builds."""
+
+
 @dataclass(frozen=True)
 class ChromaMainMapVpkBuild:
     """Verified staging artifact and audit metadata for one main map."""
@@ -626,6 +630,43 @@ def _verify_output_file(
     return header, entries, _sha256_file(path)
 
 
+def resolve_main_map_source(
+    *,
+    csgo_dir: Path,
+    manifest: Mapping[str, Any],
+    map_name: object,
+    require_in_game_confirmed: bool = True,
+) -> tuple[Path, _Profile]:
+    """Read-only identity check shared by queue preflight and the actual build."""
+    profiles = _parse_source_profiles(
+        manifest,
+        map_name,
+        require_in_game_confirmed=require_in_game_confirmed,
+    )
+    profile = profiles[0]
+    csgo_root = _resolve_root(csgo_dir, label="CS2 csgo directory")
+    source = _resolve_file(
+        csgo_root,
+        profile.source_relative_path,
+        field=f"maps.{profile.map_name}.main_source.source_package_relative_path",
+    )
+    source_stat = source.stat()
+    matching_sizes = [item for item in profiles if item.source_size == source_stat.st_size]
+    if not matching_sizes:
+        raise MainMapVersionMismatch(
+            f"official main-map VPK size changed for {profile.map_name}: "
+            f"{source_stat.st_size} != {profile.source_size}"
+        )
+    source_sha256 = _sha256_file(source)
+    matching_profiles = [item for item in matching_sizes if item.source_sha256 == source_sha256]
+    if not matching_profiles:
+        raise MainMapVersionMismatch(
+            f"official main-map VPK SHA-256 changed for {profile.map_name}: "
+            f"{source_sha256} != {profile.source_sha256}"
+        )
+    return source, matching_profiles[0]
+
+
 def _build_chroma_main_map_vpk(
     *,
     csgo_dir: Path,
@@ -635,38 +676,16 @@ def _build_chroma_main_map_vpk(
     map_name: object,
     require_in_game_confirmed: bool,
 ) -> ChromaMainMapVpkBuild:
-    profiles = _parse_source_profiles(
-        manifest,
-        map_name,
-        require_in_game_confirmed=require_in_game_confirmed,
-    )
-    profile = profiles[0]
     csgo_root = _resolve_root(csgo_dir, label="CS2 csgo directory")
     payloads_root = _resolve_root(
         payload_root, label="chroma main-map payload directory"
     )
-    source = _resolve_file(
-        csgo_root,
-        profile.source_relative_path,
-        field=f"maps.{profile.map_name}.main_source.source_package_relative_path",
+    source, profile = resolve_main_map_source(
+        csgo_dir=csgo_root, manifest=manifest, map_name=map_name,
+        require_in_game_confirmed=require_in_game_confirmed,
     )
+    source_sha256 = profile.source_sha256
     output = _resolve_output_path(output_path, csgo_root=csgo_root, source=source)
-
-    source_stat = source.stat()
-    matching_sizes = [item for item in profiles if item.source_size == source_stat.st_size]
-    if not matching_sizes:
-        raise ChromaMainMapError(
-            f"official main-map VPK size changed for {profile.map_name}: "
-            f"{source_stat.st_size} != {profile.source_size}"
-        )
-    source_sha256 = _sha256_file(source)
-    matching_profiles = [item for item in matching_sizes if item.source_sha256 == source_sha256]
-    if not matching_profiles:
-        raise ChromaMainMapError(
-            f"official main-map VPK SHA-256 changed for {profile.map_name}: "
-            f"{source_sha256} != {profile.source_sha256}"
-        )
-    profile = matching_profiles[0]
 
     try:
         source_header, source_tree_mutable, source_entries = _vpk._open_package(source)

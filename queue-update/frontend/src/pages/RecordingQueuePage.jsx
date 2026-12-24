@@ -1,3 +1,4 @@
+import { isAtelierBuild } from "../utils/atelierBuild";
 import { reportSetting } from "../stores/settingNotice";
 import CancelObsSetup from "../components/settings/CancelObsSetup";
 import { insertIndex, dropAfter, nearestCard } from "../utils/dropPosition";
@@ -28,10 +29,17 @@ import RecordingControlDock from "../components/recordingQueue/RecordingControlD
 import RecordingQueueEmptyState from "../components/recordingQueue/RecordingQueueEmptyState";
 import { RecordAgainPolicyBanner } from "../components/montage/RecordAgainPolicyBanner";
 import PageContainer from "../components/PageContainer";
-import { Search } from "lucide-react";
+import { Search, Trash2, Link2, Sparkles } from "lucide-react";
+import { canCrossDemoMergePair, canMergePair, findMergeableGroups } from "../utils/queueKillMerge.js";
+import StartSteamButton from "../components/StartSteamButton.jsx";
 import { Segmented } from "./settings/SettingsControls.jsx";
 import { isTimelineSourceClip } from "../utils/montageUtils";
 import { RoundCompilationPlansContext, useRoundCompilationPlans } from "../recording/useRoundCompilationPlans";
+import {
+  applyRecordingMapAppearanceSelection,
+  getMapAppearanceWarning,
+  recordingMapAppearanceId,
+} from "../utils/recordingMapAppearance.js";
 
 const DEFAULT_CAPTURE = { engine: "obs", fps: 120, frame_layout: "source" };
 const introKey = "atelier.recording.intro.seen.v1";
@@ -60,9 +68,15 @@ export default function RecordingQueuePage() {
   const updateRecordingPref = useRecordingPreferences((st) => st.update);
   const globalPacing = useRecordingQueue((st) => st.globalPacing);
   const reorderQueue = useRecordingQueue((st) => st.reorderQueue);
+  const mergeItems = useRecordingQueue((st) => st.mergeItems);
+  const unmergeItem = useRecordingQueue((st) => st.unmergeItem);
   const queue = s.queue;
 
   const selectedId = useRecordingQueue(st=>st.focusId);
+  const selectedRow = useRef(null);
+  useEffect(() => {
+    selectedRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedId]);
   const setSelectedId = useCallback(focusId=>useRecordingQueue.setState({focusId}),[]);
   const [dragSourceIndex, setDragSourceIndex] = useState(null);
   const [dropTargetIndex, setDropTargetIndex] = useState(null);
@@ -78,7 +92,7 @@ export default function RecordingQueuePage() {
   }, []);
   const [savingCapture, setSavingCapture] = useState(false);
   const [captureSaveError, setCaptureSaveError] = useState(false);
-  const supportsHlae = typeof __APP_VERSION__ === "string" && __APP_VERSION__.includes("-atelier.");
+  const supportsHlae = isAtelierBuild();
   const savedCapture = supportsHlae ? s.recordingCaptureDefaults : null;
   const defaults = savedCapture ?? (supportsHlae ? { ...DEFAULT_CAPTURE, engine: "hlae" } : DEFAULT_CAPTURE);
   const capture = captureDraft ?? defaults;
@@ -175,6 +189,9 @@ export default function RecordingQueuePage() {
   const handleClear = () => {
     s.clearQueue();
     setSelectedId(null);
+    setQuery("");
+    setCategoryFilter("all");
+    setDefaultsOpen(false);
   };
 
   const totalEstimateSec = useMemo(
@@ -238,8 +255,47 @@ export default function RecordingQueuePage() {
       : s.recordingResults?.length ? t("queue.statusDone") : (en ? "Empty" : "暂无任务");
   const obsEndpointLabel = `${s.obsConfig?.host || "localhost"}:${s.obsConfig?.port ?? 4455}`;
 
+  const mapAppearanceValue = recordingMapAppearanceId(s.recordingMapMaterial, s.recordingWeatherEffect);
+  const queuedMapNames = useMemo(
+    () => queue.map((item) => item?.clipData?.map_name || item?.clipData?.map || "").filter(Boolean),
+    [queue],
+  );
+  const mapAppearanceWarning = useMemo(
+    () => getMapAppearanceWarning(mapAppearanceValue, queuedMapNames, en),
+    [mapAppearanceValue, queuedMapNames, en],
+  );
+  const changeMapAppearance = useCallback((value) => {
+    const next = applyRecordingMapAppearanceSelection(value, {
+      onRecordingMapMaterialChange: s.setRecordingMapMaterial,
+      onRecordingWeatherEffectChange: s.setRecordingWeatherEffect,
+      onRecordingSkyboxChange: s.setRecordingSkybox,
+    });
+    if (s.saveRecordingMapAppearanceDefault) {
+      void trackToolSave(() => s.saveRecordingMapAppearanceDefault(next.mapMaterial, next.weatherEffect))
+        .catch(() => reportSetting(["地图材质", "Map material"], "error"));
+    }
+  }, [s.setRecordingMapMaterial, s.setRecordingWeatherEffect, s.setRecordingSkybox, s.saveRecordingMapAppearanceDefault, trackToolSave]);
+
   const filterActive = Boolean(query.trim()) || categoryFilter !== "all";
   const canReorder = queue.length > 1 && !filterActive;
+  const mergeableGroups = useMemo(() => findMergeableGroups(queue), [queue]);
+  const handleMerge = useCallback((ids, options) => {
+    const mergedId = mergeItems(ids, options);
+    if (mergedId) {
+      setSelectedId(mergedId);
+      const created = useRecordingQueue.getState().queue.find((q) => q.id === mergedId);
+      reportSetting(created?.crossDemoMerge
+        ? ["已跨局拼接为 1 个视频", "Created cross-demo stitch"]
+        : ["已同局融合为 1 个视频", "Merged into 1 video"]);
+    }
+  }, [mergeItems]);
+  const handleUnmerge = useCallback((id) => {
+    const restoredId = unmergeItem(id);
+    if (restoredId) {
+      setSelectedId(restoredId);
+      reportSetting(["已拆回独立视频", "Split back to separate clips"]);
+    }
+  }, [unmergeItem]);
 
   const handleReorderDragStart = useCallback((index) => {
     setDragSourceIndex(index);
@@ -281,7 +337,7 @@ export default function RecordingQueuePage() {
     <div className="ra-queue-layout flex min-h-0 flex-1 w-full flex-col gap-3 overflow-y-auto">
       <div
         data-testid="recording-queue-page-header"
-        className="flex shrink-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/90 backdrop-blur-md px-3.5 py-2.5 min-[1600px]:px-5 min-[1600px]:py-3.5"
+        className="flex shrink-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/95 px-3.5 py-2.5 min-[1600px]:px-5 min-[1600px]:py-3.5"
       >
         <div className="mr-auto min-w-0 shrink">
           <h1 className="text-lg font-bold leading-tight text-cs2-text-primary min-[1600px]:text-xl">{t("queue.pageTitle")}</h1>
@@ -292,7 +348,6 @@ export default function RecordingQueuePage() {
         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-cs2-accent">
           <FreeRecording key={s.currentFilename + s.currentActivePlayer} />
           {s.lastResults && <button onClick={s.lastResults}>{en ? "Last results" : "上次结果"}</button>}
-          <Link to="/settings?tab=video">{en ? "Compare & set up" : "方式对比与配置"}</Link>
         </div>
         <RecordingStatsStrip
           pendingCount={queue.length}
@@ -320,6 +375,8 @@ export default function RecordingQueuePage() {
               ? "Steam client is not running. Open and sign in to Steam before starting CS2 recording."
               : "检测到 Steam 客户端未启动。开始录制前请先打开并登录 Steam。"}
           </span>
+          <div className="flex items-center gap-3">
+          <StartSteamButton onReady={() => fetchQuickCheck(true)} />
           <button
             type="button"
             disabled={checkingQuickStatus}
@@ -328,13 +385,14 @@ export default function RecordingQueuePage() {
           >
             {checkingQuickStatus ? (en ? "Checking..." : "检测中...") : (en ? "Re-check Steam" : "重新检测")}
           </button>
+          </div>
         </div>
       )}
       {supportsHlae && engine === "hlae" && showIntro && (
         <div className="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-cs2-accent/25 bg-cs2-accent/5 px-3 py-2 text-xs">
           <p className="leading-relaxed text-cs2-text-secondary">
             <strong className="text-cs2-accent">{en ? "Built-in HLAE works without OBS. " : "内置 HLAE 可直接录制，无需安装 OBS。"}</strong>
-            {en ? "Use OBS for custom scenes and audio tracks." : "OBS 适合自定义场景和音轨，在下方切换，或点击「方式对比与配置」查看步骤。"}
+            {en ? "Use OBS for custom scenes and audio tracks." : "OBS 适合自定义场景和音轨，可在下方切换。"}
           </p>
           <button type="button" className="shrink-0 rounded px-2 py-1 text-cs2-accent hover:bg-cs2-accent/10"
             onClick={() => {
@@ -362,7 +420,7 @@ export default function RecordingQueuePage() {
         </div>
       )}
       {queue.length > 0 ? (
-        <div data-testid="recording-queue-search-card" className="flex shrink-0 flex-wrap items-center gap-2.5 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/90 backdrop-blur-md p-2.5">
+        <div data-testid="recording-queue-search-card" className="flex shrink-0 flex-wrap items-center gap-2.5 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/95 p-2.5">
           <label className="relative block w-full sm:w-64">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cs2-text-muted" aria-hidden />
             <input
@@ -409,10 +467,72 @@ export default function RecordingQueuePage() {
               <span className="min-w-0 truncate">
                 {filterActive ? t("queue.reorderFilterHint") : canReorder ? t("queue.reorderHintShort") : t("queue.listTitle")}
               </span>
-              <span className="shrink-0 font-mono tabular-nums">
+              <span className="ml-auto shrink-0 font-mono tabular-nums">
                 {t("queue.filterCount", { shown: filteredQueue.length, total: queue.length })}
               </span>
+              <button type="button" onClick={handleClear} data-testid="clear-waiting-queue"
+                title={en ? "Remove all waiting clips. Recordings and files are kept." : "移除所有待录片段，保留当前录制和已保存文件"}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-cs2-border px-2 font-semibold text-cs2-text-secondary transition-colors hover:border-cs2-rose-border hover:text-cs2-rose-on-surface">
+                <Trash2 size={13} aria-hidden />
+                {s.batchRecording ? (en ? "Clear waiting" : "清空待录") : (en ? "Clear all" : "一键清空")}
+              </button>
             </div>
+            {(mergeableGroups.length > 0 || queue.length >= 2) && !s.batchRecording ? (
+              <div
+                data-testid="queue-smart-merge-banner"
+                className="flex shrink-0 flex-wrap items-center gap-2 border-b border-cs2-accent/25 bg-cs2-accent-soft/60 px-3 py-2 text-[11.5px]"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-cs2-accent" aria-hidden />
+                {mergeableGroups.length === 1 ? (
+                  <>
+                    <span className="min-w-0 flex-1 truncate text-cs2-text-primary">
+                      {en
+                        ? `${mergeableGroups[0].items.length} same-match kills (${mergeableGroups[0].mapName || "same demo"}${mergeableGroups[0].rounds.length ? ` · R${mergeableGroups[0].rounds.join("/")}` : ""})`
+                        : `发现 ${mergeableGroups[0].items.length} 条同局击杀（${mergeableGroups[0].mapName || "同 Demo"}${mergeableGroups[0].rounds.length ? ` · 第 ${mergeableGroups[0].rounds.join("、")} 回合` : ""}）`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleMerge(mergeableGroups[0].items.map((it) => it.id))}
+                      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-cs2-accent px-2.5 text-[11px] font-semibold text-cs2-text-on-accent transition-opacity hover:opacity-90"
+                    >
+                      <Link2 className="h-3 w-3" aria-hidden />
+                      {en ? "Merge into 1" : "同局融合"}
+                    </button>
+                  </>
+                ) : mergeableGroups.length > 1 ? (
+                  <>
+                    <span className="text-cs2-text-primary">
+                      {en ? `${mergeableGroups.length} same-match groups:` : `有 ${mergeableGroups.length} 组同局击杀可融合：`}
+                    </span>
+                    {mergeableGroups.map((group) => (
+                      <button
+                        key={group.key}
+                        type="button"
+                        onClick={() => handleMerge(group.items.map((it) => it.id))}
+                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-cs2-accent/45 bg-cs2-bg-card px-2 text-[11px] font-semibold text-cs2-accent transition-colors hover:bg-cs2-accent hover:text-cs2-text-on-accent"
+                      >
+                        <Link2 className="h-3 w-3" aria-hidden />
+                        {`${group.mapName || group.playerName} (${group.items.length})`}
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-cs2-text-secondary">
+                    {en ? `Stitch ${queue.length} clips into 1 video across demos` : `可将队列中不同 Demo 的 ${queue.length} 条视频拼接为 1 个 MP4`}
+                  </span>
+                )}
+                {queue.length >= 2 && (mergeableGroups.length !== 1 || mergeableGroups[0].items.length < queue.length) ? (
+                  <button
+                    type="button"
+                    onClick={() => handleMerge(queue.map((it) => it.id), { forceCrossDemo: true })}
+                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-cs2-violet-border bg-cs2-violet-surface/80 px-2.5 text-[11px] font-semibold text-cs2-violet-on-surface transition-opacity hover:opacity-90"
+                  >
+                    <Link2 className="h-3 w-3" aria-hidden />
+                    {en ? `Stitch all ${queue.length}` : `跨局拼接全部 ${queue.length} 段`}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
               {filteredQueue.length === 0 ? (
                 <div className="flex h-40 flex-col items-center justify-center text-center">
@@ -425,9 +545,14 @@ export default function RecordingQueuePage() {
                   onDragOver={e=>handleQueueDrag(e,false)}
                   onDragLeave={e=>{ if (!e.currentTarget.contains(e.relatedTarget)) setDropTargetIndex(null); }}
                   onDrop={e=>handleQueueDrag(e,true)}>
-                  {filteredQueue.map(({ item: it, index: i }) => (
+                  {filteredQueue.map(({ item: it, index: i }, visibleIdx) => {
+                    const nextVisible = filteredQueue[visibleIdx + 1]?.item;
+                    const sameDemoMerge = !s.batchRecording && nextVisible && canMergePair(it, nextVisible);
+                    const crossDemoMerge = !s.batchRecording && !sameDemoMerge && nextVisible && canCrossDemoMergePair(it, nextVisible);
+                    return (
                     <li
                       key={it.id}
+                      ref={selectedId === it.id ? selectedRow : null}
                       data-index={i}
                       data-insert={dropTargetIndex?.index===i ? (dropTargetIndex.after?"bottom":"top") : undefined}
                       className={"rounded-lg transition-opacity " + (dragSourceIndex===i?"opacity-50":"")}
@@ -442,10 +567,36 @@ export default function RecordingQueuePage() {
                         selected={selectedId === it.id}
                         onSelect={() => setSelectedId(it.id)}
                         onRemove={() => s.removeFromQueue(it.id)}
+                        onUnmerge={() => handleUnmerge(it.id)}
                         globalPacing={globalPacing}
                       />
+                      {sameDemoMerge || crossDemoMerge ? (
+                        <div className="relative my-0.5 flex items-center justify-center">
+                          <span
+                            aria-hidden
+                            className={`absolute inset-x-6 border-t border-dashed ${
+                              sameDemoMerge ? "border-cs2-accent/35" : "border-cs2-violet-border/70"
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleMerge([it.id, nextVisible.id])}
+                            className={`relative z-[1] inline-flex h-5 items-center gap-1 rounded-full border bg-cs2-bg-card px-2 text-[10.5px] font-semibold transition-colors ${
+                              sameDemoMerge
+                                ? "border-cs2-accent/45 text-cs2-accent hover:bg-cs2-accent hover:text-cs2-text-on-accent"
+                                : "border-cs2-violet-border text-cs2-violet-on-surface hover:bg-cs2-violet-surface"
+                            }`}
+                          >
+                            <Link2 className="h-2.5 w-2.5" aria-hidden />
+                            {sameDemoMerge
+                              ? (en ? "Same-demo merge" : "同局融合为 1 个视频")
+                              : (en ? "Cross-demo stitch" : "跨局拼接为 1 个视频")}
+                          </button>
+                        </div>
+                      ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -467,11 +618,26 @@ export default function RecordingQueuePage() {
               onPrev={() => selectRelative(-1)}
               onNext={() => selectRelative(1)}
               onRemove={() => selectedItem && s.removeFromQueue(selectedItem.id)}
+              onUnmerge={() => selectedItem && handleUnmerge(selectedItem.id)}
             />
           </section>
         </div>
       )}
 
+      {!s.batchRecording && queue.some((item) => item.returnedFromFailure) && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-amber-border bg-cs2-amber-surface px-3 py-2 text-xs text-cs2-amber-on-surface">
+          <span>{t("queue.returnedNotice", { n: queue.filter((item) => item.returnedFromFailure).length })}</span>
+          <button
+            type="button"
+            className="shrink-0 font-semibold hover:underline"
+            onClick={() => useRecordingQueue.setState(({ queue: current }) => ({
+              queue: current.filter((item) => !item.returnedFromFailure),
+            }))}
+          >
+            {t("queue.removeReturned")}
+          </button>
+        </div>
+      )}
       <RecordingControlDock
         queueLength={queue.length}
         totalEstimateSec={totalEstimateSec}
@@ -479,6 +645,9 @@ export default function RecordingQueuePage() {
         onStart={s.batchRecording ? s.showProgress : async () => {
           await pendingToolsSaveRef.current.catch(() => {});
           return s.openBatchWarmup({ engine, fps: hlaeFps, frameLayout });
+        }}
+        onStartBlocked={(reason) => {
+          s.setProgressText?.(reason, { isError: true, loading: false, autoDismissMs: 5000 });
         }}
         captureSettings={supportsHlae ? {
           engine,
@@ -490,6 +659,12 @@ export default function RecordingQueuePage() {
           onSaveDefault: savedCapture ? saveCapture : undefined,
           matchesDefault, savingDefault: savingCapture, saveError: captureSaveError,
         } : null}
+        mapAppearance={s.setRecordingMapMaterial || s.setRecordingWeatherEffect ? {
+          value: mapAppearanceValue,
+          onChange: changeMapAppearance,
+          disabled: s.batchRecording,
+          warning: mapAppearanceWarning,
+        } : null}
         onAbort={s.handleAbortBatchRecording}
         abortRequested={s.recordingAbortRequested}
         onClear={handleClear}
@@ -497,6 +672,25 @@ export default function RecordingQueuePage() {
         autoNext={autoNext}
         onToggleAutoNext={(value) => updateRecordingPref("autoNext", value)}
         disabledStart={queue.length === 0 || s.batchRecording || obsPending || steamRunning !== true || (engine === "obs" && ["restart", "reopen", "missing"].includes(setup.phase))}
+        disabledStartReason={
+          steamRunning === false
+            ? (en ? "Open and sign in to Steam first" : "请先启动并登录 Steam")
+            : steamRunning === null
+              ? (en ? "Checking Steam status…" : "正在检测 Steam 状态…")
+              : steamRunning === "unknown"
+                ? (en ? "Steam status unknown, retrying…" : "暂无法确认 Steam 状态，正在重试")
+                : queue.length === 0
+                  ? (en ? "Add at least 1 clip to the queue" : "请先添加至少 1 个录制片段")
+                  : obsPending
+                    ? (en ? "Connecting or calibrating OBS…" : "正在连接或校准 OBS…")
+                    : engine === "obs" && setup.phase === "missing"
+                      ? (en ? "OBS not found. Install OBS or switch to HLAE." : "未检测到 OBS，请先安装或切换内置 HLAE")
+                      : engine === "obs" && setup.phase === "restart"
+                        ? (en ? "Restart OBS to apply settings" : "请先重启 OBS 使配置生效")
+                        : engine === "obs" && setup.phase === "reopen"
+                          ? (en ? "Reopen OBS to continue" : "请先重新打开 OBS")
+                          : ""
+        }
       >
         <RecordingTools shell={s} engine={engine} trackSave={trackToolSave} />
       </RecordingControlDock>

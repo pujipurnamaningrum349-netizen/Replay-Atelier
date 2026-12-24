@@ -11,6 +11,7 @@ import {
   GripVertical,
   History,
   Loader2,
+  Pencil,
   Play,
   Save,
   Shuffle,
@@ -249,9 +250,52 @@ function SaveDraftPopover({ fallbackName, onSaveDraft, savingDraft }) {
   );
 }
 
+function VideoTitle({ title, onRename }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        aria-label={t("montage.videoName")}
+        title={t("montage.exportVideoNameHint")}
+        defaultValue={title}
+        onFocus={event => event.currentTarget.select()}
+        onBlur={event => {
+          const next = event.currentTarget.value;
+          setEditing(false);
+          if (next !== title) onRename(next);
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key !== "Enter" && event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") event.currentTarget.value = title;
+          event.currentTarget.blur();
+        }}
+        className="h-7 w-60 min-w-0 rounded-md border border-cs2-accent bg-cs2-bg-input px-1.5 font-mono font-semibold text-cs2-text-primary outline-none ring-2 ring-cs2-accent/15"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={t("montage.editVideoName") + " · " + title}
+      onClick={() => setEditing(true)}
+      className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 font-mono font-semibold text-cs2-text-primary transition-colors hover:bg-cs2-accent-soft hover:text-cs2-accent focus-visible:outline-cs2-accent"
+    >
+      <span id="montage-title" className="truncate">{title}</span>
+      <Pencil className="h-3 w-3 shrink-0 text-cs2-accent" aria-hidden />
+    </button>
+  );
+}
+
 export function MontageWorkbenchToolbar({
   isPage,
   montageTitle,
+  onRenameVideo,
   subtitle,
   autosaveLabel,
   poolSelectedCount = 0,
@@ -277,14 +321,13 @@ export function MontageWorkbenchToolbar({
       <div className="flex min-w-0 items-center gap-3">
         <div className="montage-workbench-toolbar__title flex min-w-0 flex-1 items-center gap-2.5">
           <ListVideo className="h-4 w-4 shrink-0 text-cs2-accent" aria-hidden />
-          <p className="min-w-0 truncate text-xs text-cs2-text-muted">
-            <span className="text-cs2-text-secondary">{subtitle}</span>
-            <span className="mx-1.5 text-cs2-text-muted">·</span>
-            <span className="font-semibold text-cs2-text-secondary">{t("montage.projectNameLabel")}</span>{" "}
-            <span id="montage-title" className="font-mono font-semibold text-cs2-text-primary">{montageTitle}</span>
-            <span className="mx-1.5 text-cs2-text-muted">·</span>
-            <span>{autosaveLabel}</span>
-          </p>
+          <div className="flex min-w-0 items-center whitespace-nowrap text-xs text-cs2-text-muted">
+            <span className="shrink-0 text-cs2-text-secondary">{subtitle}</span>
+            <span className="mx-1.5">·</span>
+            <span className="shrink-0 font-semibold text-cs2-text-secondary">{t("montage.projectNameLabel")}</span>
+            <VideoTitle title={montageTitle} onRename={onRenameVideo} />
+            <span className="ml-1.5 truncate" title={autosaveLabel}>· {autosaveLabel}</span>
+          </div>
         </div>
 
         <div className="montage-workbench-toolbar__actions flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5">

@@ -48,6 +48,11 @@ export function timelineQueueMetaOneLiner(clipData, estSeconds, t) {
   return parts.join(" · ");
 }
 
+export function timelineEventUid(event) {
+  const typ = String(event?.record_type || event?.type || "");
+  return `tl_${String(event?.id || `${event?.round}-${event?.tick}-${typ}`)}`;
+}
+
 /**
  * @param {{ event: Record<string, unknown>, mapName?: string, targetPlayer?: string | null, round?: number, t?: (key: string, params?: object) => string, locale?: string }} p
  */
@@ -60,7 +65,7 @@ export function buildTimelineEventClipData({ event, mapName = "", targetPlayer =
   const typ = String(event?.record_type || event?.type || "");
   const isKill = typ === "kill";
   const isDeath = typ === "death";
-  const client_clip_uid = `tl_${String(event?.id || `${event?.round}-${event?.tick}-${typ}`)}`;
+  const client_clip_uid = timelineEventUid(event);
   const tick = Number(event?.tick);
   const roundNum =
     round != null && Number.isFinite(Number(round))

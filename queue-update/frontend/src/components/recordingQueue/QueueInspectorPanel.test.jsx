@@ -87,7 +87,9 @@ describe("QueueInspectorPanel", () => {
     view.rerenderLatest();
     expect(screen.getByText("已调整 · 默认 2 秒")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "恢复默认" }));
+    const preRow = pre.closest(".grid");
+    expect(within(preRow).getByRole("button", { name: /恢复默认/ })).toBeTruthy();
+    fireEvent.click(within(preRow).getByRole("button", { name: /恢复默认/ }));
     expect(useRecordingQueue.getState().queue[0].pacing_override).not.toHaveProperty("pre_first_sec");
     view.rerenderLatest();
     expect(screen.getAllByText("跟随默认")).toHaveLength(3);
@@ -190,6 +192,7 @@ describe("QueueInspectorPanel", () => {
 
     fireEvent.click(within(pov).getByRole("switch", { name: "受害者视角" }));
     view.rerenderLatest();
+    expect(within(pov).getByText("受害者").className).toContain("whitespace-nowrap");
     expect(screen.getByText("先播放全部击杀，再依次播放 3 段受害者视角")).toBeTruthy();
     expect(within(screen.getByTestId("queue-plan-strip")).getByText("受害者视角 · NiKo")).toBeTruthy();
 
@@ -222,17 +225,28 @@ describe("QueueInspectorPanel", () => {
     expect(within(screen.getByTestId("queue-plan-strip")).getByText("击杀者视角 · donk")).toBeTruthy();
   });
 
-  test("shows Set as default + Reset to default on pacing fields and dual X-ray split pass", () => {
+  test("shows Set as default + Reset to default on pacing fields and dual X-ray split pass", async () => {
     const saved = [];
     const item = () => useRecordingQueue.getState().queue.find((q) => q.id === "q1");
     const view = render(<QueueInspectorPanel selectedItem={item()} saveReplayHold={async (patch) => { saved.push(patch); }} />);
     const post = screen.getByRole("spinbutton", { name: "片段后留白" });
+    const postRow = post.closest(".grid");
+    expect(within(postRow).getByRole("button", { name: "设为默认" }).className).toContain("text-cs2-text-success");
+    expect(within(postRow).getByRole("button", { name: /恢复默认/ })).toBeTruthy();
     fireEvent.change(post, { target: { value: "3" } });
     view.rerender(<QueueInspectorPanel selectedItem={item()} saveReplayHold={async (patch) => { saved.push(patch); }} />);
-    expect(screen.getByRole("button", { name: "设为默认" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "恢复默认" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "设为默认" }));
+    expect(within(postRow).getByRole("button", { name: "设为默认" }).className).not.toContain("text-cs2-text-success");
+    expect(within(postRow).getByRole("button", { name: /恢复默认/ })).toBeTruthy();
+    fireEvent.click(within(postRow).getByRole("button", { name: "设为默认" }));
     expect(saved).toEqual([{ post_last_sec: 3 }]);
+    expect((await within(postRow).findByRole("button", { name: "已设为默认" })).className).toContain("text-cs2-text-success");
+    expect(within(postRow).getByRole("button", { name: /恢复默认/ })).toBeTruthy();
+    expect(screen.getAllByText("跟随默认")).toHaveLength(2);
+    expect(item().pacing_override).not.toHaveProperty("post_last_sec");
+
+    fireEvent.change(post, { target: { value: "4" } });
+    view.rerender(<QueueInspectorPanel selectedItem={item()} saveReplayHold={async (patch) => { saved.push(patch); }} />);
+    expect(within(postRow).getByRole("button", { name: "设为默认" }).className).not.toContain("text-cs2-text-success");
 
     fireEvent.click(screen.getByRole("switch", { name: "X 光双录对比" }));
     view.rerender(<QueueInspectorPanel selectedItem={item()} saveReplayHold={async () => {}} />);

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { RotateCcw, Save } from "lucide-react";
+import { useLocaleStore } from "../../i18n/localeStore";
 import { omittedQueueKillTicks } from "../../utils/queueKillSelection.js";
 import { useT } from "../../i18n/useT.js";
 import { NumberInput, Segmented } from "../../pages/settings/SettingsControls";
@@ -8,9 +11,20 @@ function killLabel(event, t) {
   return t("queue.stripKill", { n: ordinals.length === 1 ? ordinals[0] : ordinals.join("–") });
 }
 
-export default function QueueSegmentSettings({ panelId, item, label, segment, plan, events, disabled }) {
+export default function QueueSegmentSettings({ panelId, item, label, segment, plan, events, saveReplayHold, disabled }) {
   const t = useT();
+  const en = useLocaleStore((state) => state.effectiveLocale) === "en";
   const update = useRecordingQueue((state) => state.updateQueueEdit);
+  const [holdStatus, setHoldStatus] = useState(null);
+  const [savedDefaults, setSavedDefaults] = useState({});
+  const clearSavedDefault = (statusKey) => {
+    setSavedDefaults((prev) => {
+      if (!prev[statusKey]) return prev;
+      const next = { ...prev };
+      delete next[statusKey];
+      return next;
+    });
+  };
   const key = segment.pacing_key;
   const isFragment = segment.fragment_tick != null;
   const pacingField = isFragment ? "fragmentPacing" : "segmentPacing";
@@ -30,8 +44,8 @@ export default function QueueSegmentSettings({ panelId, item, label, segment, pl
     })
     : [];
   const fields = [
-    { key: "pre_sec", label: t("queue.segmentPre"), ticks: Math.min(...anchors) - segment.start_tick },
-    { key: "post_sec", label: t("queue.segmentPost"), ticks: segment.end_tick - Math.max(...anchors) },
+    { key: "pre_sec", globalKey: "pre_first_sec", label: t("queue.segmentPre"), ticks: Math.min(...anchors) - segment.start_tick },
+    { key: "post_sec", globalKey: "post_last_sec", label: t("queue.segmentPost"), ticks: segment.end_tick - Math.max(...anchors) },
   ];
   const styles = [
     { value: "none", label: t("queue.transitionNone") },
@@ -39,6 +53,8 @@ export default function QueueSegmentSettings({ panelId, item, label, segment, pl
     { value: "fade_white", label: t("queue.transitionWhite") },
   ];
   const unit = t("queue.segmentSeconds");
+  const iconBtn = "grid size-7 place-items-center rounded-md text-cs2-text-secondary hover:bg-cs2-accent-soft hover:text-cs2-accent disabled:opacity-50";
+  const savedBtn = "grid size-7 place-items-center rounded-md text-cs2-text-success hover:bg-cs2-accent-soft hover:text-cs2-accent disabled:opacity-50";
   return (
     <section id={panelId} aria-label={label} className="space-y-3 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card p-3">
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-xs">
@@ -54,21 +70,76 @@ export default function QueueSegmentSettings({ panelId, item, label, segment, pl
           </>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {fields.map((field) => {
           const available = Math.max(0, Number((field.ticks / plan.tick_rate).toFixed(2)));
+          const currentValue = padding?.[field.key] ?? available;
+          const edited = padding?.[field.key] != null;
+          const statusKey = `${item.id}:${pacingField}:${key}:${field.key}`;
+          const isSaved = Boolean(savedDefaults[statusKey]);
+          const isDefault = !edited || isSaved;
+          const saveLabel = isSaved
+            ? (en ? "Saved as default" : "已设为默认")
+            : (en ? "Set as default" : "设为默认");
+          const resetLabel = t("queue.segmentReset");
+          const clearField = () => {
+            const latest = useRecordingQueue.getState().queue.find((q) => q.id === item.id)?.[pacingField]?.[key];
+            if (!latest) return;
+            const next = { ...latest };
+            delete next[field.key];
+            update(item.id, pacingField, key, Object.keys(next).length ? next : null);
+          };
+          const save = async () => {
+            setHoldStatus({ pending: true });
+            try {
+              await saveReplayHold({ [field.globalKey]: currentValue });
+              clearField();
+              setSavedDefaults((prev) => ({ ...prev, [statusKey]: true }));
+              setHoldStatus(null);
+            } catch {
+              setHoldStatus({ error: statusKey });
+            }
+          };
           return (
-            <label key={field.key} className="flex items-center gap-2 text-xs text-cs2-text-secondary">
-              {field.label}
-              <NumberInput value={padding?.[field.key] ?? available} ariaLabel={field.label} unit={unit}
-                min={0} max={10} step={0.1} clampOnBlur disabled={disabled}
-                onChange={(value) => update(item.id, pacingField, key, { ...padding, [field.key]: value })}
-              />
-            </label>
+            <div key={field.key} className="relative flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs text-cs2-text-secondary">
+                {field.label}
+                <NumberInput value={currentValue} ariaLabel={field.label} unit={unit}
+                  min={0} max={10} step={0.1} clampOnBlur disabled={disabled}
+                  onChange={(value) => {
+                    clearSavedDefault(statusKey);
+                    update(item.id, pacingField, key, { ...padding, [field.key]: value });
+                  }}
+                />
+              </label>
+              <div className="flex shrink-0 items-center gap-1">
+                {saveReplayHold && (
+                  <button type="button" className={isDefault ? savedBtn : iconBtn}
+                    title={isDefault && !isSaved ? t("queue.paceInherited") : saveLabel}
+                    aria-label={`${field.label} · ${saveLabel}`}
+                    disabled={disabled || holdStatus?.pending}
+                    onClick={save}>
+                    <Save size={15} aria-hidden />
+                  </button>
+                )}
+                <button type="button" className={iconBtn}
+                  title={resetLabel}
+                  aria-label={`${field.label} · ${resetLabel}`}
+                  disabled={disabled || holdStatus?.pending}
+                  onClick={() => {
+                    setHoldStatus(null);
+                    clearSavedDefault(statusKey);
+                    clearField();
+                  }}>
+                  <RotateCcw size={15} aria-hidden />
+                </button>
+              </div>
+              {holdStatus?.error === statusKey && (
+                <span role="alert" className="text-xs text-cs2-fail">{en ? "Save failed" : "保存失败"}</span>
+              )}
+            </div>
           );
         })}
-        {padding && <button type="button" disabled={disabled} className="text-xs text-cs2-accent hover:underline disabled:opacity-50"
-          onClick={() => update(item.id, pacingField, key, null)}>{t("queue.segmentReset")}</button>}
       </div>
       {transitions.length > 0 && (
         <div className="space-y-2 border-t border-cs2-border-subtle pt-3">

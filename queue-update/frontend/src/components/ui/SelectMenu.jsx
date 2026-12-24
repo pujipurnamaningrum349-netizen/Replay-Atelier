@@ -49,9 +49,14 @@ export default function SelectMenu({
   triggerClassName = "",
   popoverMinWidth,
   title,
+  renderOptionPrefix,
+  renderTriggerPrefix,
+  renderOptionPreview,
+  previewWidth = 236,
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [previewPos, setPreviewPos] = useState(null);
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
@@ -65,6 +70,10 @@ export default function SelectMenu({
   const currentValue = String(value ?? "");
   const selectedItem = items.find((item) => item.type === "option" && item.value === currentValue)
     || items.find((item) => item.type === "option");
+  const activeItem = activeIndex >= 0 ? selectable[activeIndex] ?? null : null;
+  const optionPreview = open && activeItem && renderOptionPreview
+    ? renderOptionPreview(activeItem, { selected: activeItem.value === currentValue })
+    : null;
 
   const coords = usePopup(open, triggerRef, Number(popoverMinWidth) || 0,
     Math.min(284, items.length * 36 + 16), "start", ".lib-folder-select, .lib-account-filter");
@@ -74,6 +83,34 @@ export default function SelectMenu({
     const idx = selectable.findIndex((o) => o.value === currentValue);
     setActiveIndex(idx >= 0 ? idx : 0);
   }, [open, items.length]);
+
+  useLayoutEffect(() => {
+    if (!open || !coords || !optionPreview || !menuRef.current) {
+      setPreviewPos(null);
+      return;
+    }
+    const updatePreviewPos = () => {
+      const menuEl = menuRef.current;
+      if (!menuEl) return;
+      const rect = menuEl.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const gap = 10;
+      const width = Math.min(previewWidth, vw - 24);
+      const estHeight = 166;
+      const fitsRight = rect.right + gap + width <= vw - 12;
+      const left = fitsRight
+        ? rect.right + gap
+        : Math.max(12, rect.left - gap - width);
+      const alignBottom = coords.bottom != null;
+      const preferredTop = alignBottom ? rect.bottom - estHeight : rect.top;
+      const top = Math.min(Math.max(12, preferredTop), Math.max(12, vh - estHeight - 12));
+      setPreviewPos({ left, top, width });
+    };
+    updatePreviewPos();
+    window.addEventListener("resize", updatePreviewPos);
+    return () => window.removeEventListener("resize", updatePreviewPos);
+  }, [open, coords, Boolean(optionPreview), activeItem?.value, previewWidth]);
 
   useEffect(() => {
     if (!open) return;
@@ -170,54 +207,75 @@ export default function SelectMenu({
         onKeyDown={handleKeyDown}
         className={`ra-select-trigger inline-flex h-8 w-full min-w-0 items-center justify-between gap-1.5 rounded-lg border border-cs2-border bg-cs2-bg-input px-2.5 text-[12px] font-medium text-cs2-text-primary outline-none transition-[border-color,background-color,box-shadow] duration-150 hover:border-cs2-text-muted/60 disabled:cursor-not-allowed disabled:opacity-45 ${open ? "border-cs2-text-muted/70 bg-cs2-bg-hover/70" : ""} ${triggerClassName}`}
       >
-        <span className="min-w-0 truncate text-left">{selectedItem?.label ?? ""}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          {renderTriggerPrefix && selectedItem ? renderTriggerPrefix(selectedItem) : null}
+          <span className="min-w-0 truncate text-left">{selectedItem?.label ?? ""}</span>
+        </span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-cs2-text-muted transition-transform duration-150 ${open ? "rotate-180 text-cs2-text-primary" : ""}`} aria-hidden />
       </button>
       {open && coords && typeof document !== "undefined"
         ? createPortal(
-          <div
-            ref={menuRef}
-            id={listId}
-            role="listbox"
-            aria-label={ariaLabel}
-            data-placement={coords.bottom != null ? "top" : "bottom"}
-            style={coords}
-            className="ra-select-popover custom-scrollbar fixed z-[9999] overflow-y-auto rounded-xl border border-cs2-border-subtle p-1"
-          >
-            {items.map((item, idx) => {
-              if (item.type === "group") {
+          <>
+            <div
+              ref={menuRef}
+              id={listId}
+              role="listbox"
+              aria-label={ariaLabel}
+              data-placement={coords.bottom != null ? "top" : "bottom"}
+              style={coords}
+              className="ra-select-popover custom-scrollbar fixed z-[9999] overflow-y-auto rounded-xl border border-cs2-border-subtle p-1"
+            >
+              {items.map((item, idx) => {
+                if (item.type === "group") {
+                  return (
+                    <div key={`g-${idx}-${item.label}`} className="px-2.5 pb-1 pt-2 text-[10px] font-semibold tracking-wide text-cs2-text-muted">
+                      {item.label}
+                    </div>
+                  );
+                }
+                const selected = item.value === currentValue;
+                const sIdx = selectable.findIndex((o) => o.index === idx);
+                const highlighted = sIdx >= 0 && sIdx === activeIndex;
                 return (
-                  <div key={`g-${idx}-${item.label}`} className="px-2.5 pb-1 pt-2 text-[10px] font-semibold tracking-wide text-cs2-text-muted">
-                    {item.label}
-                  </div>
+                  <button
+                    key={`${item.value}-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={item.disabled}
+                    onMouseEnter={() => { if (sIdx >= 0) setActiveIndex(sIdx); }}
+                    onClick={() => !item.disabled && commit(item.value)}
+                    className={`ra-select-option flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40 ${
+                      selected
+                        ? "bg-cs2-accent-soft font-semibold text-cs2-accent"
+                        : highlighted
+                          ? "bg-cs2-bg-hover text-cs2-text-primary"
+                          : "text-cs2-text-secondary hover:bg-cs2-bg-hover hover:text-cs2-text-primary"
+                    }`}
+                  >
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      {renderOptionPrefix ? renderOptionPrefix(item) : null}
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    </span>
+                    <Check className={`h-3.5 w-3.5 shrink-0 transition-opacity ${selected ? "opacity-100 text-cs2-accent" : "opacity-0"}`} aria-hidden />
+                  </button>
                 );
-              }
-              const selected = item.value === currentValue;
-              const sIdx = selectable.findIndex((o) => o.index === idx);
-              const highlighted = sIdx >= 0 && sIdx === activeIndex;
-              return (
-                <button
-                  key={`${item.value}-${idx}`}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  disabled={item.disabled}
-                  onMouseEnter={() => { if (sIdx >= 0) setActiveIndex(sIdx); }}
-                  onClick={() => !item.disabled && commit(item.value)}
-                  className={`ra-select-option flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40 ${
-                    selected
-                      ? "bg-cs2-accent-soft font-semibold text-cs2-accent"
-                      : highlighted
-                        ? "bg-cs2-bg-hover text-cs2-text-primary"
-                        : "text-cs2-text-secondary hover:bg-cs2-bg-hover hover:text-cs2-text-primary"
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  <Check className={`h-3.5 w-3.5 shrink-0 transition-opacity ${selected ? "opacity-100 text-cs2-accent" : "opacity-0"}`} aria-hidden />
-                </button>
-              );
-            })}
-          </div>,
+              })}
+            </div>
+            {optionPreview && previewPos ? (
+              <div
+                aria-hidden="true"
+                style={{
+                  left: `${previewPos.left}px`,
+                  top: `${previewPos.top}px`,
+                  width: `${previewPos.width}px`,
+                }}
+                className="pointer-events-none fixed z-[10000] rounded-xl border border-cs2-border-subtle bg-cs2-bg-card p-2 shadow-lg"
+              >
+                {optionPreview}
+              </div>
+            ) : null}
+          </>,
           triggerRef.current?.closest("dialog[open]") || document.body,
         )
         : null}

@@ -14,6 +14,7 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   define: {
+    __REPLAY_ATELIER__: true,
     __APP_VERSION__: JSON.stringify(appVersion),
   },
   server: {

@@ -137,8 +137,10 @@ def _queue_readiness(cfg):
     from ..env_utils import atelier_hlae_path, atelier_media_pair
     root = Path(__file__).resolve().parents[3]
     ffmpeg, ffprobe = atelier_media_pair(root, cfg.ffmpeg_path)
+    hlae = atelier_hlae_path(root)
     return {"recording_engine": cfg.recording_capture_defaults.engine,
-            "hlae_ready": bool(atelier_hlae_path(root) and ffmpeg and ffprobe)}
+            "hlae_installed": bool(hlae),
+            "hlae_ready": bool(hlae and ffmpeg and ffprobe)}
 
 
 @router.get("/api/config/quick-check")
@@ -149,7 +151,9 @@ def config_quick_check(request: Request):
     saved_install = bool(obs_path and Path(obs_path).is_file())
     obs_configured = bool(cfg.obs.obs_config_verified and saved_install)
     obs_installed = None
-    if request.client and request.client.host in {"127.0.0.1", "::1"} and os.getenv("CS2_INSIGHT_ATELIER") == "1":
+    if (request.client and request.client.host in {"127.0.0.1", "::1"}
+            and os.getenv("CS2_INSIGHT_ATELIER") == "1"
+            and cfg.recording_capture_defaults.engine == "obs"):
         try:
             obs_installed = saved_install or bool(detect_obs_path())
         except OSError:

@@ -383,6 +383,8 @@ export default {
   "montage.autosaveSaved": "草稿已保存",
   "montage.workbenchSubtitle": "合辑工作台",
   "montage.projectNameLabel": "视频名称：",
+  "montage.editVideoName": "编辑视频名称",
+  "montage.invalidVideoName": "请使用有效的文件名，去掉特殊符号或路径，名称最多 236 个字符。",
   "montage.poolTitle": "素材池",
   "montage.poolControlsTitle": "筛选与批量操作",
   "montage.poolControlsCount": "{n} 条",

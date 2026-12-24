@@ -393,6 +393,8 @@ export default function RecordingResultModal({
   const failCount = results.filter((result) => !result.success && !isAborted(result)).length;
   const recovery = recordingRecoverySummary(results);
   const vpkRecovery = recordingVpkRecoverySummary(results);
+  const stockWeatherMaps = [...new Set(results.filter(r => r.success && r.weather_fallback_map)
+    .map(r => r.weather_fallback_map.replace(/^de_/, "")))];
   const saved = results.map((result, index) => savedDuration(result, mediaDurations[resultKey(result, index)]));
   const totalDuration = saved.filter(n => n > 0).length === successCount
     ? saved.reduce((sum, n) => sum + (n || 0), 0) : null;
@@ -490,6 +492,12 @@ export default function RecordingResultModal({
       contentClassName="min-h-0 overflow-y-auto bg-cs2-bg-page"
       footer={footer}
     >
+      {stockWeatherMaps.length > 0 && (
+        <div role="status" className="mx-4 mt-4 flex items-center gap-2 rounded-lg border border-cs2-border bg-cs2-amber-surface px-3 py-2.5 text-xs text-cs2-amber-on-surface sm:mx-5">
+          <AlertTriangle size={15} className="shrink-0" aria-hidden />
+          {t("queue.weatherFallback", { maps: stockWeatherMaps.join(locale === "en" ? ", " : "、") })}
+        </div>
+      )}
       {vpkRecovery.enabled && vpkRecovery.state !== "restored" ? (
         <div role="alert" className="mx-4 mt-4 rounded-lg border border-cs2-border bg-cs2-rose-surface px-3 py-2.5 text-[11px] text-cs2-rose-on-surface sm:mx-5">
           {t("queue.vpkRecoveryPending")}

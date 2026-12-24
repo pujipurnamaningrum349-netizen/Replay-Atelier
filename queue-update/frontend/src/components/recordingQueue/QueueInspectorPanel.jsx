@@ -1,7 +1,7 @@
 import { DEFAULT_REPLAY_HOLD_SEC } from "../../utils/recordingPacing.js";
 import { useState as useHoldState } from "react";
 import { groupedReplayOption, usesGroupedReplays } from "../../utils/groupedCompilationReplays";
-import { AlertTriangle, ChevronDown, ChevronUp, Info, Link2, RotateCcw, Save, Monitor, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Info, RotateCcw, Save, Monitor, Trash2, Unlink2, X } from "lucide-react";
 import { noticeKey, useMissingInputNotice, useQueueNotices } from "../../stores/queueNotices";
 import { BACKEND_DEFAULT_PACING, useRecordingQueue } from "../../stores/recordingQueueStore";
 import { useT } from "../../i18n/useT.js";
@@ -63,9 +63,14 @@ export function queueItemCategory(clip) {
   }
 }
 
-/** "第 12 回合 · 7:5" style label; round compilations list their picked rounds. */
+/** "第 12 回合 · 7:5" style label; merged kill compilations and round compilations list their rounds. */
 export function queueItemRoundLabel(item, clip, t) {
   if (isFreezeToDeathCompilation(clip)) return freezeToDeathQueueRoundBadgeText(item, clip, t) || "";
+  if (clip?.merged_from_count > 1 && Array.isArray(clip?.source_rounds)) {
+    const rounds = [...new Set(clip.source_rounds.map(Number).filter((r) => Number.isFinite(r) && r > 0))].sort((a, b) => a - b);
+    if (rounds.length > 1) return t("queue.roundLabel", { n: rounds.join("、") });
+    if (rounds.length === 1) return t("queue.roundLabel", { n: rounds[0] });
+  }
   if (clip?.round == null) return "";
   const round = t("queue.roundLabel", { n: clip.round });
   return clip.score_own != null && clip.score_opp != null ? `${round} · ${clip.score_own}:${clip.score_opp}` : round;
@@ -80,11 +85,12 @@ export function queueItemHasPacingOverride(item) {
 function NameChips({ names, tone }) {
   const shown = names.slice(0, MAX_NAME_CHIPS);
   return (
-    <span className="flex flex-wrap justify-end gap-1.5">
+    <span className="flex min-w-0 flex-1 flex-wrap justify-end gap-1.5">
       {shown.map((name, index) => (
         <span
           key={`${name}-${index}`}
-          className={`inline-flex h-6 items-center rounded-[5px] px-2 text-xs font-medium ${
+          title={name}
+          className={`inline-flex h-6 max-w-full items-center truncate rounded-[5px] px-2 text-xs font-medium ${
             tone === "killer" ? "bg-cs2-amber-surface text-cs2-amber-on-surface" : "bg-cs2-cyan-surface text-cs2-cyan-on-surface"
           }`}
         >
@@ -117,6 +123,7 @@ export default function QueueInspectorPanel({
   onPrev,
   onNext,
   onRemove,
+  onUnmerge,
   hasPrev = false,
   hasNext = false,
   disabled = false,
@@ -128,7 +135,18 @@ export default function QueueInspectorPanel({
   const globalPacing = useRecordingQueue((s) => s.globalPacing);
   const updateItemPacing = useRecordingQueue((s) => s.updateItemPacing);
   const clearItemPacingKeys = useRecordingQueue((s) => s.clearItemPacingKeys);
+  const reorderCrossDemoChild = useRecordingQueue((s) => s.reorderCrossDemoChild);
+  const removeCrossDemoChild = useRecordingQueue((s) => s.removeCrossDemoChild);
   const [holdStatus,setHoldStatus] = useHoldState(null);
+  const [savedDefaults, setSavedDefaults] = useHoldState({});
+  const clearSavedDefault = (key) => {
+    setSavedDefaults((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
   const roundPlan = useRoundCompilationPlan(selectedItem);
   const inputMissing = useMissingInputNotice(selectedItem);
   const dismiss = useQueueNotices((s) => s.dismiss);
@@ -199,7 +217,11 @@ export default function QueueInspectorPanel({
   );
 
   const pacingActions = (patch, edited, statusKey, description) => {
-    const saveLabel = locale === "en" ? "Set as default" : "设为默认";
+    const isSaved = Boolean(savedDefaults[statusKey]);
+    const isDefault = !edited || isSaved;
+    const saveLabel = isSaved
+      ? (locale === "en" ? "Saved as default" : "已设为默认")
+      : (locale === "en" ? "Set as default" : "设为默认");
     const resetLabel = t("queue.paceReset");
     const inherited = t("queue.paceInherited");
     const keys = Object.keys(patch);
@@ -209,32 +231,29 @@ export default function QueueInspectorPanel({
         await saveReplayHold(patch);
         const saved = useRecordingQueue.getState().queue.find(q => q.id === item.id);
         if (saved?.pacing_override === po) clearItemPacingKeys(item.id, keys);
+        setSavedDefaults((prev) => ({ ...prev, [statusKey]: true }));
         setHoldStatus(null);
       } catch {
         setHoldStatus({ error: statusKey });
       }
     };
     const button = "grid size-7 place-items-center rounded-md text-cs2-text-secondary hover:bg-cs2-accent-soft hover:text-cs2-accent disabled:opacity-50";
+    const savedButton = "grid size-7 place-items-center rounded-md text-cs2-text-success hover:bg-cs2-accent-soft hover:text-cs2-accent disabled:opacity-50";
     return (
       <div className="relative flex w-[60px] shrink-0 items-center justify-end gap-1">
-        {edited ? <>
-          {saveReplayHold && (
-            <button type="button" className={button} title={saveLabel} aria-label={saveLabel}
-              disabled={disabled || holdStatus?.pending} onClick={save}>
-              <Save size={15} aria-hidden />
-            </button>
-          )}
-          <button type="button" className={button} title={[resetLabel, description].filter(Boolean).join(" · ")}
-            aria-label={resetLabel} disabled={disabled || holdStatus?.pending}
-            onClick={() => { setHoldStatus(null); clearItemPacingKeys(item.id, keys); }}>
-            <RotateCcw size={15} aria-hidden />
-            {description && <span className="sr-only">{description}</span>}
+        {saveReplayHold && (
+          <button type="button" className={isDefault ? savedButton : button} title={isDefault && !isSaved ? inherited : saveLabel} aria-label={saveLabel}
+            disabled={disabled || holdStatus?.pending} onClick={save}>
+            <Save size={15} aria-hidden />
           </button>
-        </> : (
-          <span title={inherited} className="grid size-7 place-items-center text-cs2-text-muted">
-            <Link2 size={15} aria-hidden /><span className="sr-only">{inherited}</span>
-          </span>
         )}
+        <button type="button" className={button} title={[resetLabel, edited ? description : inherited].filter(Boolean).join(" · ")}
+          aria-label={resetLabel} disabled={disabled || holdStatus?.pending}
+          onClick={() => { setHoldStatus(null); clearSavedDefault(statusKey); clearItemPacingKeys(item.id, keys); }}>
+          <RotateCcw size={15} aria-hidden />
+          {edited && description && <span className="sr-only">{description}</span>}
+          {!edited && !isSaved && <span className="sr-only">{inherited}</span>}
+        </button>
         {holdStatus?.error === statusKey && (
           <span role="alert" className="absolute right-0 top-full whitespace-nowrap text-xs text-cs2-fail">{locale === "en" ? "Save failed" : "保存失败"}</span>
         )}
@@ -260,7 +279,7 @@ export default function QueueInspectorPanel({
               defaultValue={finite(gp[preKey]) ?? (preKey === "killer_pov_pre_sec" ? vicPre : DEFAULT_REPLAY_HOLD_SEC)}
               disabled={disabled}
               inputClassName="w-11 text-right"
-              onChange={(n) => typeof n === "number" && commit({ [preKey]: clamp(n, 0, 5) })}
+              onChange={(n) => { if (typeof n === "number") { clearSavedDefault(statusKey); commit({ [preKey]: clamp(n, 0, 5) }); } }}
             />
             <NumberInput
               key={`${item.id}:${postKey}`}
@@ -273,7 +292,7 @@ export default function QueueInspectorPanel({
               defaultValue={finite(gp[postKey]) ?? (postKey === "killer_pov_post_sec" ? vicPost : DEFAULT_REPLAY_HOLD_SEC)}
               disabled={disabled}
               inputClassName="w-11 text-right"
-              onChange={(n) => typeof n === "number" && commit({ [postKey]: clamp(n, 0, 5) })}
+              onChange={(n) => { if (typeof n === "number") { clearSavedDefault(statusKey); commit({ [postKey]: clamp(n, 0, 5) }); } }}
             />
           </div>
           {pacingActions({ [preKey]: pre, [postKey]: post }, edited, statusKey)}
@@ -294,6 +313,19 @@ export default function QueueInspectorPanel({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {hideAi ? null : <AiScoreBadge score={clip.ai_score} />}
+          {item.mergedFromCount > 1 && onUnmerge ? (
+            <SettingsButton
+              icon={Unlink2}
+              disabled={disabled}
+              title={`将此融合条目拆回 ${item.mergedFromCount} 条独立视频任务`}
+              onClick={onUnmerge}
+              className={item.crossDemoMerge
+                ? "!border-cs2-violet-border !bg-cs2-violet-surface/70 !text-cs2-violet-on-surface"
+                : "!border-cs2-accent/50 !bg-cs2-accent-soft !text-cs2-accent"}
+            >
+              {`拆回 ${item.mergedFromCount} 个独立视频`}
+            </SettingsButton>
+          ) : null}
           <SettingsButton iconOnly icon={ChevronUp} aria-label={t("queue.editorPrev")} title={t("queue.editorPrev")} disabled={!hasPrev} onClick={onPrev} />
           <SettingsButton iconOnly icon={ChevronDown} aria-label={t("queue.editorNext")} title={t("queue.editorNext")} disabled={!hasNext} onClick={onNext} />
           <SettingsButton variant="danger" icon={Trash2} disabled={disabled} onClick={onRemove}>
@@ -303,6 +335,78 @@ export default function QueueInspectorPanel({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5" style={{ scrollbarGutter: "stable" }}>
+        {item.crossDemoMerge && Array.isArray(item.mergedFromItems) ? (
+          <div className="space-y-4">
+            <SettingsNote tone="info" icon={Info}>
+              {locale === "en"
+                ? `Cross-demo stitch (${item.mergedFromItems.length} clips). Each clip is recorded in order, then stitched into 1 MP4 (original clips are also kept).`
+                : `跨局拼接（共 ${item.mergedFromItems.length} 段）：录制时将按下方顺序依次录制各 Demo 片段，完成后自动无缝拼接为 1 个 MP4（同时保留原始分段）。想分开录请点右上角「拆回 ${item.mergedFromItems.length} 个独立视频」。`}
+            </SettingsNote>
+            <SettingsGroup
+              title={locale === "en" ? "Stitch order" : "跨局拼接顺序"}
+              description={locale === "en" ? "Adjust order or remove a segment." : "可上下调整播放顺序，或单独移出某一段（只剩 1 段会自动还原）。"}
+              padded={false}
+              bodyClassName="divide-y divide-cs2-border-subtle overflow-hidden rounded-[10px] border border-cs2-border-subtle bg-cs2-bg-card"
+            >
+              {item.mergedFromItems.map((child, idx) => {
+                const cClip = child.clipData || {};
+                const cMap = String(cClip.map_name || cClip.map || "").trim();
+                const cPlayer = String(child.targetPlayer || cClip.player_name || "").trim();
+                const cRound = queueItemRoundLabel(child, cClip, t);
+                const cEst = estimateItemRecordSeconds(child, gp, null);
+                return (
+                  <div key={child.id} className="flex items-center gap-3 px-3.5 py-2.5 text-xs">
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-cs2-violet-surface font-mono text-[11px] font-bold text-cs2-violet-on-surface">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-cs2-text-primary">{friendlyClipTitleForQueue(cClip, t)}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-cs2-text-muted">
+                        {[cPlayer, cMap, cRound, child.demoFilename].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-cs2-text-secondary">
+                      {Number.isFinite(cEst) ? t("queue.approxSeconds", { seconds: Math.round(cEst) }) : "—"}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <SettingsButton
+                        iconOnly
+                        icon={ChevronUp}
+                        aria-label={locale === "en" ? "Move up" : "上移"}
+                        disabled={disabled || idx === 0}
+                        onClick={() => reorderCrossDemoChild(item.id, idx, idx - 1)}
+                      />
+                      <SettingsButton
+                        iconOnly
+                        icon={ChevronDown}
+                        aria-label={locale === "en" ? "Move down" : "下移"}
+                        disabled={disabled || idx === item.mergedFromItems.length - 1}
+                        onClick={() => reorderCrossDemoChild(item.id, idx, idx + 1)}
+                      />
+                      <SettingsButton
+                        iconOnly
+                        icon={X}
+                        aria-label={locale === "en" ? "Remove segment" : "移出此段"}
+                        disabled={disabled}
+                        onClick={() => removeCrossDemoChild(item.id, child.id)}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </SettingsGroup>
+          </div>
+        ) : (
+        <>
+        {item.mergedFromCount > 1 ? (
+          <div className="mb-5 overflow-hidden rounded-[10px] border border-cs2-accent/35">
+            <SettingsNote tone="amber" icon={Info}>
+              {locale === "en"
+                ? `Merged from ${item.mergedFromCount} same-demo clips. "Save mode" below controls which MP4s are exported; click "Split into ${item.mergedFromCount} videos" above to restore separate queue entries.`
+                : `已由 ${item.mergedFromCount} 条同局视频融合：下方「保存方式」只控制录制时额外导出哪些 MP4；如果想拆回多条独立队列任务，请点右上角「拆回 ${item.mergedFromCount} 个独立视频」。`}
+            </SettingsNote>
+          </div>
+        ) : null}
         {inputMissing ? (
           <div className="mb-7 overflow-hidden rounded-[10px] border border-cs2-border-subtle" data-testid="queue-input-hud-warning-detail">
             <SettingsNote tone="amber" icon={AlertTriangle}>
@@ -330,7 +434,7 @@ export default function QueueInspectorPanel({
         ) : null}
 
         <SettingsGroup title={t("queue.editorPreviewTitle")} description={t("queue.editorPreviewDesc")} padded={false} bodyClassName="overflow-hidden rounded-[10px] border border-cs2-border-subtle bg-cs2-bg-card">
-          <QueuePlanStrip key={item.id} item={item} globalPacing={gp} roundPlan={roundPlan} estimateSec={estSec} canSelectKills={canSelectKills} canEditSegments={canEditSegments} disabled={disabled} />
+          <QueuePlanStrip key={item.id} item={item} globalPacing={gp} roundPlan={roundPlan} estimateSec={estSec} saveReplayHold={saveReplayHold} canSelectKills={canSelectKills} canEditSegments={canEditSegments} disabled={disabled} />
         </SettingsGroup>
 
         {roundCompilation ? (
@@ -362,7 +466,10 @@ export default function QueueInspectorPanel({
                         defaultValue={fallback}
                         disabled={disabled}
                         onChange={(n) => {
-                          if (typeof n === "number" && Number.isFinite(n)) commit({ [field.key]: clamp(n, field.min, field.max) });
+                          if (typeof n === "number" && Number.isFinite(n)) {
+                            clearSavedDefault(statusKey);
+                            commit({ [field.key]: clamp(n, field.min, field.max) });
+                          }
                         }}
                       />
                     </div>
@@ -396,11 +503,12 @@ export default function QueueInspectorPanel({
               </SettingsRow>
               {victimOn ? (
                 <>
-                  <SettingsRow indent label={t("queue.povVictimsLabel")}>
+                  <div className="flex min-h-[52px] items-center justify-between gap-6 py-3 pl-10 pr-4">
+                    <span className="shrink-0 whitespace-nowrap text-[13px] font-medium text-cs2-text-primary">{t("queue.povVictimsLabel")}</span>
                     <NameChips names={[...new Set(roundPlan?.plan?.active_segments
                       ?.filter(s=>s.perspective==="victim" && !s.posthumous_kill)
                       .map(s=>s.target_player_name) ?? pov.victims)]} tone="victim" />
-                  </SettingsRow>
+                  </div>
                   {timingRow(false)}
                   {holdRow("victim_pov_pre_sec", "victim_pov_post_sec", vicPre, vicPost, "queue.victimHoldBefore", "queue.victimHoldAfter")}
                   <SettingsRow
@@ -450,9 +558,10 @@ export default function QueueInspectorPanel({
               </SettingsRow>
               {killerOn ? (
                 <>
-                  <SettingsRow indent label={t("queue.povKillersLabel")}>
+                  <div className="flex min-h-[52px] items-center justify-between gap-6 py-3 pl-10 pr-4">
+                    <span className="shrink-0 whitespace-nowrap text-[13px] font-medium text-cs2-text-primary">{t("queue.povKillersLabel")}</span>
                     <NameChips names={pov.killers} tone="killer" />
-                  </SettingsRow>
+                  </div>
                   {pov.isDeathCompilation ? timingRow(true) : null}
                   {holdRow("killer_pov_pre_sec", "killer_pov_post_sec", killPre, killPost, "queue.killerHoldBefore", "queue.killerHoldAfter")}
                 </>
@@ -494,6 +603,8 @@ export default function QueueInspectorPanel({
             </>
           )}
         </SettingsGroup>}
+        </>
+        )}
       </div>
     </div>
   );

@@ -23,7 +23,7 @@ function formatMegabytes(bytes) {
 }
 
 /** GitHub Releases 检查与一键更新弹窗 */
-export default function UpdateCheckModal({ open, info, onClose, onCancel, onConfirm, title }) {
+export default function UpdateCheckModal({ open, info, onClose, onCancel, onConfirm, title, busy = false }) {
   const t = useT();
   const [connState, setConnState] = useState(null);
   const [connTesting, setConnTesting] = useState(false);
@@ -98,7 +98,9 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
   } else if (isAvailable) {
     body = (
       <div className="space-y-2">
-        {isForce ? (
+        {busy ? (
+          <p className="text-sm text-cs2-amber-on-surface">{t("settings.updateWaitForWork")}</p>
+        ) : isForce ? (
           <p className="text-sm font-semibold text-cs2-orange">{t("dialog.updateForceRequired")}</p>
         ) : (
           <p className="text-[13px] text-cs2-text-secondary">{t("dialog.updateAvailablePrompt")}</p>
@@ -133,7 +135,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
       <div className="space-y-2 rounded-lg border border-cs2-emerald/30 bg-cs2-emerald-surface px-3.5 py-2.5 text-[13px] text-cs2-emerald-on-surface">
         <div className="flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-          <span>{t("dialog.updateDownloaded")}</span>
+          <span>{t(busy ? "settings.updateAfterWork" : "dialog.updateDownloaded")}</span>
         </div>
         {info.file_path && !window.chrome?.webview ? (
           <p className="break-all font-mono text-[11px] opacity-85">{info.file_path}</p>
@@ -309,7 +311,8 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
                 ) : null}
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-cs2-orange px-3.5 py-1.5 text-[12px] font-semibold text-cs2-text-on-accent transition-colors hover:bg-cs2-accent-light"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-cs2-orange px-3.5 py-1.5 text-[12px] font-semibold text-cs2-text-on-accent transition-colors hover:bg-cs2-accent-light disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => onConfirm?.()}
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden />

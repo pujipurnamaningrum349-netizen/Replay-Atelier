@@ -10,12 +10,37 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..win_cs2_console import find_cs2_hwnd
 
 router = APIRouter(tags=["desktop"])
+_steam_start_lock = asyncio.Lock()
+
+
+@router.post("/api/app/start-steam")
+async def start_steam(request: Request):
+    """Open only the local Steam client, on a same-origin desktop button press."""
+    from ..cs2_config_backup import is_steam_running
+    from ..replay_atelier import require_local_request
+
+    require_local_request(request)
+    if (not request.client or request.client.host not in {"127.0.0.1", "::1"}
+            or os.getenv("CS2_INSIGHT_ATELIER") != "1" or sys.platform != "win32"):
+        raise HTTPException(403, "请在本机回放工坊中启动 Steam。")
+    async with _steam_start_lock:
+        if await asyncio.to_thread(is_steam_running):
+            return {"steam_running": True}
+        try:
+            await asyncio.to_thread(os.startfile, "steam://open/main")
+        except OSError as exc:
+            raise HTTPException(503, "未能启动 Steam，请检查客户端安装。") from exc
+        for _ in range(16):
+            await asyncio.sleep(0.65)
+            if await asyncio.to_thread(is_steam_running):
+                return {"steam_running": True}
+        return {"steam_running": False}
 
 
 @router.post("/api/app/prepare-exit")

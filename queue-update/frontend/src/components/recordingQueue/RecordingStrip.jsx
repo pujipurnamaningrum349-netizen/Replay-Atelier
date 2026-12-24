@@ -20,6 +20,9 @@ export default function RecordingStrip({ engine, count, waiting, notice, dismiss
       {notice.outcome==="success" ? <CircleCheck size={15} className="text-cs2-emerald-on-surface"/> : <CircleAlert size={15} className="text-cs2-amber-on-surface"/>}
       <strong className="text-cs2-text-primary">{(en ? {success:"Finished",failure:"Check recording",stopped:"Stopped"} : {success:"录制完成",failure:"录制需要检查",stopped:"录制已停止"})[notice.outcome]}</strong>
       <span>{en?"Saved":"已保存"} {notice.saved} · {en?"Waiting":"待录"} {waiting}</span>
+      {notice.stockWeatherCount > 0 && (
+        <span className="text-cs2-amber-on-surface">{en ? `Default weather used for ${notice.stockWeatherCount}` : `${notice.stockWeatherCount} 条使用原版天气`}</span>
+      )}
       <span className="ml-auto"/>
       {notice.saved > 0 && <Link to="/generated-media" onClick={dismiss} className={action}>{en?"Videos":"查看素材"}</Link>}
       {hasResult ? <button onClick={open} className={action}>{en?"Results":"查看结果"}</button> : <Link className={action} to="/queue">{en?"Queue":"查看队列"}</Link>}

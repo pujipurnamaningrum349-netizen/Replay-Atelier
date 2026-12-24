@@ -731,7 +731,7 @@ def _start_download(force_refresh: bool) -> dict[str, Any]:
     if not latest or not setup_url:
         raise ValueError("当前最新 Release 未提供可自动安装的 .exe 安装包。")
 
-    if not info.get("update_available") or not re.fullmatch(r"\d+\.\d+\.\d+-atelier\.\d+", latest):
+    if not info.get("update_available") or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-atelier\.[0-9]+)?", latest):
         raise ValueError("没有可安装的新版本。")
     try:
         setup_url, digest, expected_size = _verified_release(latest)

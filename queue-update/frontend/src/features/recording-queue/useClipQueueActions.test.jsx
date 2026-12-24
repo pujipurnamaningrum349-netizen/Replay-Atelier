@@ -8,6 +8,24 @@ import { useRecordingQueue } from "../../stores/recordingQueueStore";
 import { buildRecordingQueueRequestsFromQueue } from "../../utils/recordingBatch";
 
 describe("useClipQueueActions player fail batching", () => {
+  it("selects and queues the filtered clips only, excluding hidden selections and packs", () => {
+    const clips = ["visible", "hidden", "pack"].map(id => ({
+      clip_id: id, client_clip_uid: id, category: id === "pack" ? "compilation" : "highlight",
+    }));
+    const parsed = {demo_filename:"m.dem",players:{A:{clips}}};
+    const addToQueue = vi.fn(), setSelectedClientClipUids = vi.fn();
+    const { result } = renderHook(() => useClipQueueActions({
+      t:key=>key, setProgressText:vi.fn(), queue:[], addToQueue, uploadedDemos:[], parsedMatches:[parsed],
+      currentMatchIndex:0, currentParsed:parsed, currentActivePlayer:"A", clips,
+      setSelectedClientClipUids, selectedClientClipUids:new Set(["visible","hidden","pack"]),
+      currentDemoFilename:"m.dem",
+    }));
+    expect([...result.current.selectableClipUids]).toEqual(["visible","hidden"]);
+    act(() => result.current.handleSelectAll([clips[0]]));
+    expect(setSelectedClientClipUids).toHaveBeenLastCalledWith(new Set(["visible"]));
+    act(() => result.current.handleAddSelectedToQueue([clips[0]]));
+    expect(addToQueue.mock.calls[0][0].map(c=>c.clipId)).toEqual(["visible"]);
+  });
   it.each(["skip","victim"])("preserves %s through all-kills enqueue and timeline batch with merging", (mode) => {
     const events = [
       {id:"ordinary",tick:79600,type:"kill",round:16,victim_name:"normal",victim_steamid:"111"},

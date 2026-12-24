@@ -5,6 +5,18 @@ import { useRecordingPreferences } from "../../stores/recordingPreferences";
 import { useLocaleStore } from "../../i18n/localeStore";
 import { normalizePovVoiceMode } from "../../utils/povVoiceMode";
 import { inputHudPlacementFromState } from "../../utils/inputHudPlacement";
+import { useT } from "../../i18n/useT.js";
+import { useSkyboxResources } from "../../api/skyboxResources";
+import { useSkyboxFavorites } from "../SkyboxFavorites.jsx";
+import { groupSkyboxOptions } from "../RecordingSkyboxControl.jsx";
+import {
+  DEFAULT_RECORDING_SKYBOX,
+  isCustomRecordingSkyboxId,
+  normalizeRecordingSkyboxId,
+  recordingSkyboxDisplayName,
+  recordingSkyboxPreviewUrl,
+} from "../../utils/recordingSkybox.js";
+import { RAIN_RECORDING_WEATHER_EFFECT, normalizeRecordingWeatherEffectId } from "../../utils/recordingWeatherEffect.js";
 import SelectMenu from "../ui/SelectMenu";
 import "./recordingTools.css";
 
@@ -29,6 +41,7 @@ export function ToolPicker() {
 }
 
 export function RecordingTools({ shell, engine, setSaving, trackSave }) {
+  const t = useT();
   const prefs = useRecordingPreferences();
   const [error,setError] = useState(false);
   const en = useLocaleStore(st=>st.effectiveLocale)==="en";
@@ -37,6 +50,66 @@ export function RecordingTools({ shell, engine, setSaving, trackSave }) {
   const dialog = useRef(null);
   const [pending,setPending] = useState(null);
   const pendingCount = useRef(0);
+  const skyboxResources = useSkyboxResources(Boolean(shell.setRecordingSkybox || shell.saveRecordingSkybox)).items;
+  const skyboxFavorites = useSkyboxFavorites(st => st.ids);
+  const currentSkybox = normalizeRecordingSkyboxId(shell.recordingSkybox);
+  const rainSelected = normalizeRecordingWeatherEffectId(shell.recordingWeatherEffect) === RAIN_RECORDING_WEATHER_EFFECT;
+  const { options: skyboxOptions, starred: skyboxStarred, solidColor: skyboxSolid, standard: skyboxStandard, custom: skyboxCustom } = groupSkyboxOptions(skyboxResources, skyboxFavorites);
+  const selectedSkybox = skyboxOptions.find(item => item.id === currentSkybox);
+  const skyboxName = item => recordingSkyboxDisplayName(item.id, item.display_name, t);
+  const skyboxPreview = itemValue => {
+    const id = normalizeRecordingSkyboxId(itemValue);
+    if (id === DEFAULT_RECORDING_SKYBOX) return "";
+    return recordingSkyboxPreviewUrl(id, skyboxResources);
+  };
+  const renderSkyboxThumb = (item, sizeClass = "h-4 w-7") => {
+    const url = skyboxPreview(item?.value);
+    if (!url) return null;
+    return (
+      <img
+        src={url}
+        alt=""
+        loading="lazy"
+        className={`${sizeClass} shrink-0 rounded-[3px] border border-cs2-border-subtle bg-cs2-bg-input object-cover`}
+      />
+    );
+  };
+  const renderSkyboxPreviewCard = (item, { selected } = {}) => {
+    const url = skyboxPreview(item?.value);
+    if (!url) return null;
+    return (
+      <div data-testid="recording-skybox-hover-preview" className="space-y-1.5">
+        <img
+          src={url}
+          alt={item.label}
+          className="aspect-[2/1] w-full rounded-lg border border-cs2-border-subtle bg-cs2-bg-input object-cover"
+        />
+        <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
+          <span className="truncate font-semibold text-cs2-text-primary">{item.label}</span>
+          <span className="shrink-0 text-cs2-text-muted">
+            {selected ? tr("当前使用", "Current") : tr("预览", "Preview")}
+          </span>
+        </div>
+      </div>
+    );
+  };
+  const skyboxGroups = [
+    ["★ " + t("settings.skyboxFavorites"), skyboxStarred],
+    [t("record.skyboxSolidColorOptions"), skyboxSolid],
+    [t("record.skyboxBuiltinOptions"), skyboxStandard],
+    [t("record.skyboxCustomOptions"), skyboxCustom],
+  ];
+  const changeSkybox = async nextValue => {
+    const next = normalizeRecordingSkyboxId(nextValue);
+    shell.setRecordingSkybox?.(next);
+    if (!shell.saveRecordingSkybox) return;
+    setError(false);
+    const label = tr("天空盒", "Skybox");
+    const task = () => shell.saveRecordingSkybox(next);
+    const run = trackSave ? trackSave(task) : task();
+    try { await run; reportSetting(label); }
+    catch { setError(true); reportSetting(label, "error"); }
+  };
   const warm = {...shell.savedRecordWarmupDefaults,...pending};
   const pov = !!shell.experimentalPovEnabled;
   const native = engine === "hlae";
@@ -72,6 +145,34 @@ export function RecordingTools({ shell, engine, setSaving, trackSave }) {
   </label>;
   const title = tr("自定义快捷栏","Customize shortcuts");
   return <div className="ra-tools">
+    {(shell.setRecordingSkybox || shell.saveRecordingSkybox) && <label
+      title={t(rainSelected ? "record.skyboxRainSelectable" : "record.skyboxSupportedMaps")}>
+      {tr("天空", "Sky")}
+      <SelectMenu
+        className="w-40"
+        triggerClassName="!h-[30px] !px-2 !text-[12px]"
+        ariaLabel={t("record.skyboxSelectLabel")}
+        value={currentSkybox}
+        disabled={shell.batchRecording}
+        popoverMinWidth={224}
+        renderTriggerPrefix={item => renderSkyboxThumb(item, "h-3.5 w-6")}
+        renderOptionPrefix={item => renderSkyboxThumb(item, "h-4 w-7")}
+        renderOptionPreview={renderSkyboxPreviewCard}
+        onChange={e => void changeSkybox(e.target.value)}
+      >
+        <option value={DEFAULT_RECORDING_SKYBOX}>
+          {t(rainSelected ? "record.skyboxRainDefault" : "record.skyboxDefault")}
+        </option>
+        {skyboxGroups.filter(([, items]) => items.length).map(([groupLabel, items]) => (
+          <optgroup key={groupLabel} label={groupLabel}>
+            {items.map(item => <option key={item.id} value={item.id}>{skyboxName(item)}</option>)}
+          </optgroup>
+        ))}
+        {isCustomRecordingSkyboxId(currentSkybox) && !selectedSkybox && (
+          <option value={currentSkybox} disabled>{t("record.skyboxMissingCustom")}</option>
+        )}
+      </SelectMenu>
+    </label>}
     {prefs.quickVoice && <label title={tr("使用 Demo 内的语音和说话标识，取决于平台是否提供。","Voice and speaking indicators depend on the demo.")}>
       {l.quickVoice}
       <SelectMenu

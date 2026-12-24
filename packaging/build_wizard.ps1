@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $version=(Get-Content "$root\backend\app\release_version.txt" -Raw).Trim()
-$numeric=$version.Replace('-atelier.','.')
+$numeric="$version.0"
 $icon="$root\Replay-Atelier-black-a258fb0c.ico"
 $csc="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $manifest="$PSScriptRoot\SetupLauncher.manifest"

@@ -1,7 +1,8 @@
+import { isAtelierBuild } from "../utils/atelierBuild";
 import { useEffect, useSyncExternalStore } from "react";
 import API from "../api/api";
 
-const desktop = typeof __APP_VERSION__ === "string" && __APP_VERSION__.includes("-atelier.");
+const desktop = isAtelierBuild();
 let installed = desktop ? null : true;
 let request;
 const listeners = new Set();

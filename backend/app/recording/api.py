@@ -516,6 +516,7 @@ async def execute_recording(
 class QueueRecordingRequest(BaseModel):
     show_fps: bool = False
     requests: list[RecordingRequestDTO] = Field(..., min_length=1, max_length=100)
+    merge_groups: list[list[str]] = Field(default_factory=list)
     frame_layout: Literal["source", "stretch_4_3"] = "source"
     warmup: Optional[dict] = None
     obs: Optional[dict] = None
@@ -532,8 +533,140 @@ class HlaeQueueRequest(BaseModel):
     full_background: bool = False
     show_fps: bool = False
     requests: list[RecordingRequestDTO] = Field(min_length=1, max_length=100)
+    merge_groups: list[list[str]] = Field(default_factory=list)
     fps: Literal[60, 120, 144, 240] = 120
     frame_layout: Literal["source", "stretch_4_3"] = "source"
+
+
+def _stitch_merge_groups(
+    results: list[dict],
+    merge_groups: list[list[str]],
+    *,
+    engine: str,
+    output_folder: Optional[Path],
+    abort: Optional[asyncio.Event] = None,
+) -> list[dict]:
+    """Concatenate recorded MP4s for requested cross-demo merge groups."""
+    if not merge_groups:
+        return results
+    import json as _json
+    import time as _time
+    import uuid as _uuid
+    from ..env_utils import atelier_media_pair
+    from ..video_composer import _concat_file_line
+
+    cfg = load_config()
+    root = Path(__file__).resolve().parents[3]
+    ffmpeg, ffprobe = atelier_media_pair(root, cfg.ffmpeg_path)
+    if not ffmpeg or not ffprobe:
+        logger.warning("[MergeGroups] ffmpeg/ffprobe unavailable; keeping individual clips")
+        return results
+
+    by_req = {str(r.get("request_id") or ""): r for r in results}
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    appended: list[dict] = []
+
+    for group in merge_groups:
+        if abort and abort.is_set():
+            break
+        if not isinstance(group, list) or len(group) < 2:
+            continue
+        items = [by_req.get(str(rid)) for rid in group]
+        if any(not r or not r.get("success") or not r.get("output_path") for r in items):
+            logger.warning("[MergeGroups] skipping incomplete group %s", group)
+            continue
+        paths = [Path(r["output_path"]) for r in items]
+        if any(not p.is_file() for p in paths):
+            logger.warning("[MergeGroups] skipping group with missing file: %s", group)
+            continue
+
+        dest_dir = output_folder if output_folder else paths[0].parent
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        stamp = _time.strftime("%Y%m%d-%H%M%S") + "-" + _uuid.uuid4().hex[:6]
+        destination = dest_dir / f"{stamp}-MERGED-{len(paths)}clips.mp4"
+        partial = destination.with_suffix(".part.mp4")
+        manifest = destination.with_suffix(".ffconcat")
+
+        try:
+            lines = ["ffconcat version 1.0", *(_concat_file_line(p) for p in paths)]
+            manifest.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            copy_proc = subprocess.run(
+                [str(ffmpeg), "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0",
+                 "-i", str(manifest), "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
+                 "-movflags", "+faststart", str(partial)],
+                capture_output=True, text=True, timeout=600, creationflags=no_window,
+            )
+            if copy_proc.returncode != 0:
+                # Stream copy failed (e.g. mixed resolutions across demos); normalize and re-encode.
+                probe = subprocess.run(
+                    [str(ffprobe), "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", str(paths[0])],
+                    check=True, capture_output=True, text=True, timeout=30, creationflags=no_window,
+                )
+                stream = _json.loads(probe.stdout)["streams"][0]
+                tw, th = int(stream["width"]), int(stream["height"])
+                tw += tw % 2
+                th += th % 2
+                inputs: list[str] = []
+                filters: list[str] = []
+                for idx, p in enumerate(paths):
+                    inputs.extend(["-i", str(p)])
+                    filters.append(
+                        f"[{idx}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,"
+                        f"pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v{idx}]"
+                    )
+                concat_in = "".join(f"[v{idx}][{idx}:a]" for idx in range(len(paths)))
+                # Check if all inputs carry an audio stream; omit audio if any lacks it.
+                has_all_audio = True
+                for p in paths:
+                    ap = subprocess.run(
+                        [str(ffprobe), "-v", "error", "-select_streams", "a:0",
+                         "-show_entries", "stream=index", "-of", "csv=p=0", str(p)],
+                        capture_output=True, text=True, timeout=15, creationflags=no_window,
+                    )
+                    if not (ap.stdout or "").strip():
+                        has_all_audio = False
+                        break
+                if has_all_audio:
+                    filter_complex = ";".join(filters) + f";{concat_in}concat=n={len(paths)}:v=1:a=1[outv][outa]"
+                    maps = ["-map", "[outv]", "-map", "[outa]", "-c:a", "aac", "-b:a", "192k"]
+                else:
+                    v_in = "".join(f"[v{idx}]" for idx in range(len(paths)))
+                    filter_complex = ";".join(filters) + f";{v_in}concat=n={len(paths)}:v=1:a=0[outv]"
+                    maps = ["-map", "[outv]"]
+                subprocess.run(
+                    [str(ffmpeg), "-nostdin", "-v", "error", "-y", *inputs,
+                     "-filter_complex", filter_complex, *maps,
+                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "19",
+                     "-movflags", "+faststart", str(partial)],
+                    check=True, capture_output=True, text=True, timeout=900, creationflags=no_window,
+                )
+            partial.replace(destination)
+            appended.append({
+                "request_id": f"merged_{_uuid.uuid4().hex[:12]}",
+                "success": True,
+                "output_path": str(destination),
+                "recording_engine": engine,
+                "stitched_from": list(group),
+                "merged_from_count": len(paths),
+                "warnings": [],
+            })
+            logger.info("[MergeGroups] stitched %d clips into %s", len(paths), destination)
+        except Exception as exc:
+            logger.warning("[MergeGroups] failed to stitch group %s: %s", group, exc)
+            appended.append({
+                "request_id": f"merged_{_uuid.uuid4().hex[:12]}",
+                "success": False,
+                "error": f"跨局拼接失败：{exc}",
+                "recording_engine": engine,
+                "stitched_from": list(group),
+                "merged_from_count": len(paths),
+            })
+        finally:
+            partial.unlink(missing_ok=True)
+            manifest.unlink(missing_ok=True)
+
+    return [*results, *appended]
 
 
 @router.post("/queue/hlae", response_model=list[dict])
@@ -562,6 +695,13 @@ async def execute_hlae_queue(
         for result in results:
             result.update(fragments.get(result.get("request_id"), {}))
         await _persist_v3_results(resolved, results)
+        if body.merge_groups:
+            from ..video_history import configured_video_folder
+            vf = configured_video_folder(load_config().montage_export_dir)
+            results = await asyncio.to_thread(
+                _stitch_merge_groups, results, body.merge_groups,
+                engine="hlae", output_folder=(vf / "录制") if vf else None, abort=abort,
+            )
         return results
     finally:
         _queue_abort_event = None
@@ -624,7 +764,13 @@ async def execute_recording_queue(
         except Exception:
             pass
     obs_cfg = _merge_obs(obs_cfg_override, cfg.obs)
-    stretch_4_3 = req.frame_layout == "stretch_4_3"
+    from ..recording_layout import aspect_ratio_label, profile_playback_size, should_stretch_to_16_9
+    from ..replay_atelier import STRETCH_SOURCE_SIZE
+
+    playback_size = STRETCH_SOURCE_SIZE if req.frame_layout == "stretch_4_3" else await asyncio.to_thread(
+        profile_playback_size, {**(cfg.default_record_warmup or {}), **(req.warmup or {})}
+    )
+    stretch_4_3 = req.frame_layout == "stretch_4_3" or should_stretch_to_16_9(playback_size)
 
     # Pre-recording OBS connection check — verify OBS is reachable before
     # launching CS2, so we fail fast rather than wasting ~60s on CS2 warmup
@@ -643,7 +789,7 @@ async def execute_recording_queue(
                     or video[f"{kind}_width"] * 9 != video[f"{kind}_height"] * 16
                     for kind in ("base", "output")
                 ):
-                    raise HTTPException(422, "使用 4:3 拉伸时，OBS 的画布和输出分辨率都需要设为 16:9。")
+                    raise HTTPException(422, "使用拉伸输出时，OBS 的画布和输出分辨率都需要设为 16:9。")
         finally:
             await asyncio.to_thread(_pre_obs_client.disconnect)
         logger.info("[RecordingV3] OBS pre-check: connection OK")
@@ -887,12 +1033,11 @@ async def execute_recording_queue(
     _queue_abort_event = abort_ev
 
     if stretch_4_3:
-        from ..replay_atelier import STRETCH_SOURCE_SIZE
-
-        width, height = STRETCH_SOURCE_SIZE
+        width, height = playback_size
         warmup_extras = dataclasses.replace(
             warmup_extras or RecordingWarmupExtras(),
-            aspect_ratio="4:3", resolution_width=width, resolution_height=height,
+            aspect_ratio=aspect_ratio_label((width, height)) or "4:3",
+            resolution_width=width, resolution_height=height,
         )
 
     # Build fade controller from the first request's options merged with AppConfig.
@@ -961,5 +1106,10 @@ async def execute_recording_queue(
         await _persist_v3_results(resolved_requests, results)
     except Exception:
         logger.exception("[RecordingV3] _persist_v3_results failed (non-fatal)")
+    if req.merge_groups:
+        results = await asyncio.to_thread(
+            _stitch_merge_groups, results, req.merge_groups,
+            engine="obs", output_folder=(video_folder / "录制") if video_folder else None, abort=abort_ev,
+        )
 
     return results

@@ -24,6 +24,7 @@ import {
   normalizeRecordingWeatherEffectId,
 } from "../utils/recordingWeatherEffect.js";
 import Modal from "./ui/Modal.jsx";
+import StartSteamButton from "./StartSteamButton.jsx";
 import { SelectInput, SettingsButton, SettingsGroup, SettingsNote, SettingsRow } from "../pages/settings/SettingsControls.jsx";
 import PlayerAliasesSection from "./PlayerAliasesSection.jsx";
 import { hasInvalidPlayerAliases, PLAYER_ALIAS_ENTRY_VISIBLE } from "../utils/playerAliases.js";
@@ -71,6 +72,7 @@ export default function DemoPlayOptionsModal({
   const selectedSkyboxPreview = recordingSkyboxPreviewUrl(effectiveSkybox, skyboxResources);
   const blockedMessage = blockedReason === "path"
     ? t("playDemo.cs2PathMissing")
+    : blockedReason === "steam" ? t("api.err.demoPlaybackSteamNotRunning")
     : blockedReason === "busy"
       ? t("playDemo.busyMessage")
       : t("playDemo.cs2RunningMessage");
@@ -94,7 +96,12 @@ export default function DemoPlayOptionsModal({
       footer={!checking && !launching ? (
         <div className="flex flex-wrap justify-end gap-2">
           <SettingsButton onClick={onClose}>{t("common.cancel")}</SettingsButton>
-          {blockedReason ? (
+          {blockedReason === "steam" ? (
+            <>
+              <SettingsButton icon={RefreshCw} onClick={onRetry}>{t("record.capture.recheck")}</SettingsButton>
+              <StartSteamButton onReady={onRetry} />
+            </>
+          ) : blockedReason ? (
             blockedReason !== "path" ? (
               <SettingsButton variant="primary" icon={RefreshCw} onClick={onRetry}>
                 {t("playDemo.retryCheck")}

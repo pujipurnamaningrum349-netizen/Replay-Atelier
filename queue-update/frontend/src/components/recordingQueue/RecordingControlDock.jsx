@@ -21,6 +21,10 @@ const FPS_OPTIONS = [60, 120, 144, 240].map((value) => ({ value, label: String(v
  *     frameLayout: string, setFrameLayout: (value: string) => void,
  *     onSaveDefault?: () => void, matchesDefault?: boolean, savingDefault?: boolean, saveError?: boolean
  *   } | null,
+ *   mapAppearance?: {
+ *     value: string, onChange: (value: string) => void,
+ *     disabled?: boolean, warning?: string,
+ *   } | null,
  * }} props
  */
 export default function RecordingControlDock({
@@ -28,14 +32,17 @@ export default function RecordingControlDock({
   totalEstimateSec,
   batchRecording,
   onStart,
+  onStartBlocked,
   onAbort,
   abortRequested = false,
   onClear,
   disabledStart,
+  disabledStartReason = "",
   steamRunning,
   autoNext,
   onToggleAutoNext,
   captureSettings,
+  mapAppearance,
   children,
 }) {
   const t = useT();
@@ -65,63 +72,99 @@ export default function RecordingControlDock({
       ? "inline-flex items-center gap-1.5 text-xs font-semibold text-cs2-amber-on-surface"
       : "inline-flex items-center gap-1.5 text-xs text-cs2-text-muted";
   const startDisabled = disabledStart || !steamReady;
+  const fallbackStartReason = !steamReady
+    ? steamRunning === false
+      ? (en ? "Open and sign in to Steam first" : "请先启动并登录 Steam")
+      : steamRunning === null
+        ? (en ? "Checking Steam status…" : "正在检测 Steam 状态…")
+        : (en ? "Steam status unknown, retrying…" : "暂无法确认 Steam 状态，正在重试")
+    : queueLength === 0
+      ? (en ? "Add at least 1 clip to the queue" : "请先添加至少 1 个录制片段")
+      : "";
+  const effectiveStartReason = !batchRecording && startDisabled ? (disabledStartReason || fallbackStartReason) : "";
 
   return (
     <div data-testid="recording-control-dock" className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/90 backdrop-blur-md p-2.5">
-      {captureSettings && (
+      {(captureSettings || mapAppearance) && (
         <div className="flex basis-full flex-wrap items-center gap-x-5 gap-y-2 border-b border-cs2-border-subtle pb-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-cs2-text-secondary">{t("queue.captureEngine")}</span>
-            <Segmented
-              stable
-              ariaLabel={t("queue.captureEngine")}
-              value={captureSettings.engine}
-              onChange={captureSettings.setEngine}
-              disabled={batchRecording}
-              options={[{ value: "obs", label: "OBS" }, { value: "hlae", label: t("queue.hlaeEngine") }]}
-            />
-          </div>
-          {captureSettings.engine === "hlae" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-cs2-text-secondary">FPS</span>
+          {captureSettings && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-cs2-text-secondary">{t("queue.captureEngine")}</span>
+                <Segmented
+                  stable
+                  ariaLabel={t("queue.captureEngine")}
+                  value={captureSettings.engine}
+                  onChange={captureSettings.setEngine}
+                  disabled={batchRecording}
+                  options={[{ value: "hlae", label: t("queue.hlaeEngine") }, { value: "obs", label: "OBS" }]}
+                />
+              </div>
+              {captureSettings.engine === "hlae" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-cs2-text-secondary">FPS</span>
+                  <Segmented
+                    ariaLabel={t("queue.hlaeFps")}
+                    value={captureSettings.hlaeFps}
+                    onChange={captureSettings.setHlaeFps}
+                    disabled={batchRecording}
+                    options={FPS_OPTIONS}
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-cs2-text-secondary">{t("queue.frameLayout")}</span>
+                <Segmented
+                  ariaLabel={t("queue.frameLayout")}
+                  value={captureSettings.frameLayout}
+                  onChange={captureSettings.setFrameLayout}
+                  disabled={batchRecording}
+                  options={[
+                    { value: "source", label: t("queue.frameLayoutProfile"), title: t("queue.frameLayoutProfileHint") },
+                    {
+                      value: "stretch_4_3",
+                      label: t("queue.frameLayoutStretch"),
+                      title: t("queue.frameLayoutStretchHint"),
+                    },
+                  ]}
+                />
+              </div>
+            </>
+          )}
+          {mapAppearance && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="queue-map-appearance-control">
+              <span className="text-xs text-cs2-text-secondary">{t("queue.mapAppearance")}</span>
               <Segmented
-                ariaLabel={t("queue.hlaeFps")}
-                value={captureSettings.hlaeFps}
-                onChange={captureSettings.setHlaeFps}
-                disabled={batchRecording}
-                options={FPS_OPTIONS}
+                ariaLabel={t("queue.mapAppearance")}
+                value={mapAppearance.value}
+                onChange={mapAppearance.onChange}
+                disabled={batchRecording || mapAppearance.disabled}
+                options={[
+                  { value: "default", label: t("queue.mapAppearanceDefault"), title: t("queue.mapAppearanceDefaultHint") },
+                  { value: "waxed_reflection", label: t("queue.mapAppearanceWaxed"), title: t("record.mapMaterialSupportedMaps") },
+                  { value: "rain", label: t("queue.mapAppearanceRain"), title: t("record.weatherEffectRainSupportedMaps") },
+                ]}
               />
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-cs2-text-secondary">{t("queue.frameLayout")}</span>
-            <Segmented
-              ariaLabel={t("queue.frameLayout")}
-              value={captureSettings.frameLayout}
-              onChange={captureSettings.setFrameLayout}
-              disabled={batchRecording}
-              options={[
-                { value: "source", label: t("queue.frameLayoutProfile"), title: captureSettings.engine === "hlae" ? t("queue.frameLayoutProfileHint") : undefined },
-                {
-                  value: "stretch_4_3",
-                  label: t("queue.frameLayoutStretch"),
-                  title: t("queue.frameLayoutStretchHint"),
-                },
-              ]}
-            />
-          </div>
-          {captureSettings.onSaveDefault ? (
+          {captureSettings?.onSaveDefault ? (
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               {captureSettings.saveError && <span role="alert" className="text-xs text-cs2-text-error">{t("queue.captureDefaultSaveError")}</span>}
               <SettingsButton
                 icon={Save}
+                className="queue-save-default"
                 busy={captureSettings.savingDefault}
                 disabled={batchRecording || captureSettings.matchesDefault || captureSettings.savingDefault}
                 onClick={captureSettings.onSaveDefault}
               >
-                {t(captureSettings.saveError ? "queue.captureSaveDefault" : captureSettings.matchesDefault ? "queue.captureIsDefault" : "settings.savingBtn")}
+                {t(captureSettings.saveError ? "queue.captureSaveDefault" : "queue.captureAutoSave")}
               </SettingsButton>
             </div>
+          ) : null}
+          {mapAppearance?.warning ? (
+            <p role="status" className="basis-full text-[11px] leading-snug text-cs2-amber-on-surface">
+              {mapAppearance.warning}
+            </p>
           ) : null}
         </div>
       )}
@@ -176,9 +219,21 @@ export default function RecordingControlDock({
         <div className="flex flex-col items-end gap-0.5">
           <button
             type="button"
-            disabled={!batchRecording && startDisabled}
-            onClick={() => onStart()}
-            className="inline-flex items-center gap-1.5 rounded-md bg-cs2-accent px-4 py-2 text-[12px] font-bold text-cs2-text-on-accent transition-colors hover:bg-cs2-accent-light disabled:cursor-not-allowed disabled:opacity-35"
+            disabled={!batchRecording && startDisabled && !onStartBlocked}
+            aria-disabled={!batchRecording && startDisabled ? "true" : undefined}
+            title={effectiveStartReason || undefined}
+            onClick={() => {
+              if (!batchRecording && startDisabled) {
+                if (effectiveStartReason) onStartBlocked?.(effectiveStartReason);
+                return;
+              }
+              onStart();
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md bg-cs2-accent px-4 py-2 text-[12px] font-bold text-cs2-text-on-accent transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+              !batchRecording && startDisabled
+                ? "cursor-not-allowed opacity-45 hover:opacity-60"
+                : "hover:bg-cs2-accent-light"
+            }`}
           >
             <Play className="h-3.5 w-3.5" />
             {batchRecording ? t("queue.recordingProgressTitle") : t("queue.btnStartRecording")}

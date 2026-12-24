@@ -154,8 +154,8 @@ export default function WeaponKillsView({
                     <QueueAddButton
                       solid
                       queued={queued}
+                      clipUid={clipData.client_clip_uid}
                       label={t("weaponKills.addGroup")}
-                      queuedLabel={t("weaponKills.queued")}
                       onAdd={onAdd ? () => onAdd(clipData) : undefined}
                       onRemove={onRemove ? () => onRemove(clipData.client_clip_uid) : undefined}
                     />
@@ -279,6 +279,7 @@ export default function WeaponKillsView({
                             focusedPlayer={focusedPlayer}
                             roundNumber={Number(event?.round)}
                             queued={eventQueued}
+                            clipUid={eventClipData.client_clip_uid}
                             selectable
                             selected={selectedEventKeys.has(key)}
                             onToggleSelect={(checked) => {

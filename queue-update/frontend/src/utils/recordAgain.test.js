@@ -3,9 +3,33 @@ import { describe, expect, it } from "vitest";
 import {
   analysisContextFromRecord,
   analysisViewFromClipMeta,
+  keepEdits,
+  mediaEdits,
+  resultEdits,
   rebuildMediaEdit,
   resolveAnalysisPlayerKey,
 } from "./recordAgain.js";
+
+it("uses verified source aliases for old edits and the saved output for cached Demo paths", () => {
+  const edit = { id: "original", demoPath: "D:/games/demo.dem", demoFilename: "demo.dem" };
+  const item = { id: 51, demo_path: "D:/cache/hash.dem", demo_filename: "demo.dem" };
+  keepEdits([{ success: true, recorded_clip_id: 51, _queueItem: edit, output_path: "E:/film.mp4" }]);
+  expect(mediaEdits(item)).toBeFalsy();
+  expect(mediaEdits(item, { demo_paths: ["d:/Games/demo.dem"] })).toEqual([edit]);
+  expect(mediaEdits({ ...item, output_path: "e:/FILM.mp4" })).toEqual([edit]);
+});
+
+it("restores a single split kill identically from both entries and keeps the parent once for a batch", () => {
+  const parent = { id: "all", demoPath: "demo.dem", clipData: { category: "highlight", kill_ticks: [10, 20, 30] } };
+  const results = [10, 20].map(tick => ({
+    recorded_clip_id: tick, success: true, _queueItems: [parent], kill_fragment: { tick },
+  }));
+  keepEdits(results);
+  const file = mediaEdits({ id: 20, demo_path: "demo.dem", kill_fragment: { tick: 20 } });
+  expect(file).toEqual(resultEdits([results[1]]));
+  expect(file[0]).toMatchObject({ separateKills: true, keepKillMontage: false, omittedFragmentTicks: [10, 30] });
+  expect(resultEdits(results)).toEqual([parent]);
+});
 
 describe("recordAgain analysis helpers", () => {
   it("maps recorded clip metadata to the originating demo analysis view", () => {

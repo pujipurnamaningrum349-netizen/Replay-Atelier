@@ -25,6 +25,7 @@ function blockedReasonFromPreflight(data) {
   if (!data?.cs2_path_configured) return "path";
   if (data?.cs2_running) return "running";
   if (data?.playback_active) return "busy";
+  if (data?.steam_running === false) return "steam";
   return "";
 }
 
@@ -32,6 +33,7 @@ function blockedReasonFromError(error) {
   const { code } = parseApiDetail(error?.response?.data?.detail);
   if (code === "DEMO_PLAYBACK_CS2_RUNNING") return "running";
   if (code === "DEMO_PLAYBACK_BUSY") return "busy";
+  if (code === "DEMO_PLAYBACK_STEAM_NOT_RUNNING") return "steam";
   if (code === "DEMO_PLAYBACK_CS2_PATH_MISSING") return "path";
   return "";
 }
@@ -182,7 +184,9 @@ export function useDemoPlaybackDialog() {
           },
         });
       }
-      showPlayToast(true, target.label || "Demo");
+      showPlayToast(true, launchResult?.weather_fallback_map
+        ? t("playDemo.weatherFallback", { map: launchResult.weather_fallback_map })
+        : target.label || "Demo");
     } catch (launchError) {
       const nextBlockedReason = blockedReasonFromError(launchError);
       if (nextBlockedReason) {

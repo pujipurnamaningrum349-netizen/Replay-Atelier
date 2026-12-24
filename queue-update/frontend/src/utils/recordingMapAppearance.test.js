@@ -5,6 +5,7 @@ import {
   RAIN_RECORDING_MAP_APPEARANCE,
   WAXED_RECORDING_MAP_APPEARANCE,
   applyRecordingMapAppearanceSelection,
+  getMapAppearanceWarning,
   recordingMapAppearanceId,
   splitRecordingMapAppearance,
 } from "./recordingMapAppearance.js";
@@ -55,5 +56,17 @@ describe("recordingMapAppearance", () => {
     expect(recordingMapAppearanceId("default", "rain")).toBe("rain");
     expect(recordingMapAppearanceId("waxed_reflection", "rain")).toBe("rain");
     expect(recordingMapAppearanceId("unknown", "blizzard")).toBe("default");
+  });
+
+  it("warns on unsupported waxed maps and accepts all 8 supported maps", () => {
+    expect(getMapAppearanceWarning(WAXED_RECORDING_MAP_APPEARANCE, ["de_dust2", "de_overpass", "de_mirage"])).toBe("");
+    expect(getMapAppearanceWarning(WAXED_RECORDING_MAP_APPEARANCE, ["de_train"])).toContain("Train");
+    expect(getMapAppearanceWarning(WAXED_RECORDING_MAP_APPEARANCE, ["de_vertigo"])).toContain("Vertigo");
+  });
+
+  it("distinguishes outdated rain maps from unsupported rain maps", () => {
+    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_dust2", "de_anubis", "de_ancient", "de_nuke"])).toBe("");
+    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_mirage"])).toContain("2026-12-21");
+    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_overpass"])).toContain("暂无雨天预置");
   });
 });

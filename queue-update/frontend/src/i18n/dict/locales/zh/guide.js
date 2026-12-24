@@ -36,7 +36,7 @@ export default {
   "dashboard.cardSettingsDesc": "OBS · CS2 · LLM",
   "dashboard.cardSettingsHint": "连接与环境",
   "guide.pageTitle": "上手指南",
-  "guide.pageSubtitle": "两种录制方式任选其一。内置 HLAE 无需安装 OBS。",
+  "guide.pageSubtitle": "使用内置 HLAE 即可录制，无需安装 OBS。",
   "guide.quickStartTitle": "快速上手",
   "guide.step1": "导入 Demo",
   "guide.step2": "解析并选择玩家",

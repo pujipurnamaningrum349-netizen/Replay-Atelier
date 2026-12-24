@@ -1,0 +1,1 @@
+import{m as e}from"./vendor-react-ByGM8W-H.js";import{t}from"./LiteCutEditorShell-CeAAFW6p.js";var n=e();function r(){return(0,n.jsx)(t,{defaultInspectorTab:`clip`,defaultExportOpen:!0})}export{r as default};

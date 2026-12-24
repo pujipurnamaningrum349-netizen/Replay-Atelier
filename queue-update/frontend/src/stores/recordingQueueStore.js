@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { limitRecordingPacing } from "../utils/recordingPacing.js";
 import { posthumousOnly } from "../utils/posthumousKills";
 import { omittedQueueKillTicks, queueKillEvents } from "../utils/queueKillSelection.js";
+import { distinctQueueItems, queueSourceKey } from "../utils/queueIdentity.js";
+import { mergeQueueItems, mergeQueueItemsCrossDemo, unmergeQueueItem } from "../utils/queueKillMerge.js";
 
 /**
  * @typedef {Object} PacingOverride
@@ -147,7 +149,7 @@ function loadPersistedQueueSnapshot() {
       ? parsed.queue.filter((item) => item && typeof item === "object" && item.id)
       : [];
     return {
-      queue: items,
+      queue: distinctQueueItems(items),
       focusId: typeof parsed?.focusId === "string" ? parsed.focusId : null,
       mergeTimelineClipsEnabled: Boolean(parsed?.mergeTimelineClipsEnabled),
     };
@@ -214,7 +216,7 @@ export const useRecordingQueue = create((set, get) => ({
   presetPacing: {},
 
   /** @param {RecordingQueueItem | RecordingQueueItem[]} itemOrItems */
-  addToQueue(itemOrItems) {
+  addToQueue(itemOrItems, active = []) {
     const arr = Array.isArray(itemOrItems) ? itemOrItems : [itemOrItems];
     const gp = get().globalPacing || {};
     const normalized = arr.map((it) => {
@@ -228,7 +230,10 @@ export const useRecordingQueue = create((set, get) => ({
       };
       return applyEnqueuePovDefaults(base, gp);
     });
-    set((s) => ({ queue: [...s.queue, ...normalized] }));
+    const queue = get().queue;
+    const added = distinctQueueItems(normalized, [...queue, ...active], queueSourceKey);
+    if (added.length) set({ queue: [...queue, ...added] });
+    return added.length;
   },
 
   removeFromQueue(id) {
@@ -261,7 +266,92 @@ export const useRecordingQueue = create((set, get) => ({
   },
 
   clearQueue() {
-    set({ queue: [] });
+    set({ queue: [], focusId: null });
+  },
+
+  /** Merge >= 2 items into one video (native same-demo compilation when possible, else cross-demo stitch). */
+  mergeItems(ids, { forceCrossDemo = false } = {}) {
+    let createdId = null;
+    set((state) => {
+      const targetIds = new Set(ids || []);
+      const targets = state.queue.filter((item) => targetIds.has(item.id));
+      const merged = forceCrossDemo
+        ? mergeQueueItemsCrossDemo(targets)
+        : (mergeQueueItems(targets) || mergeQueueItemsCrossDemo(targets));
+      if (!merged) return state;
+      createdId = merged.id;
+      const firstIndex = state.queue.findIndex((item) => targetIds.has(item.id));
+      const next = [];
+      for (let i = 0; i < state.queue.length; i += 1) {
+        const cur = state.queue[i];
+        if (i === firstIndex) next.push(merged);
+        else if (!targetIds.has(cur.id)) next.push(cur);
+      }
+      return { queue: next, focusId: merged.id };
+    });
+    return createdId;
+  },
+
+  /** Reorder one segment inside a cross-demo merge item. */
+  reorderCrossDemoChild(mergeId, fromIndex, toIndex) {
+    set((state) => ({
+      queue: state.queue.map((item) => {
+        if (item.id !== mergeId || !item.crossDemoMerge || !Array.isArray(item.mergedFromItems)) return item;
+        const children = [...item.mergedFromItems];
+        if (fromIndex < 0 || fromIndex >= children.length || toIndex < 0 || toIndex >= children.length || fromIndex === toIndex) return item;
+        const [moved] = children.splice(fromIndex, 1);
+        children.splice(toIndex, 0, moved);
+        return { ...item, mergedFromItems: children };
+      }),
+    }));
+  },
+
+  /** Remove one segment from a cross-demo merge item; unwraps when only 1 remains. */
+  removeCrossDemoChild(mergeId, childId) {
+    let nextSelectedId = mergeId;
+    set((state) => {
+      const index = state.queue.findIndex((item) => item.id === mergeId);
+      if (index < 0) return state;
+      const target = state.queue[index];
+      if (!target.crossDemoMerge || !Array.isArray(target.mergedFromItems)) return state;
+      const remaining = target.mergedFromItems.filter((child) => child.id !== childId);
+      if (remaining.length === target.mergedFromItems.length) return state;
+      if (remaining.length === 0) {
+        nextSelectedId = null;
+        return { queue: state.queue.filter((item) => item.id !== mergeId) };
+      }
+      if (remaining.length === 1) {
+        nextSelectedId = remaining[0].id;
+        return { queue: [...state.queue.slice(0, index), remaining[0], ...state.queue.slice(index + 1)], focusId: nextSelectedId };
+      }
+      const updated = mergeQueueItemsCrossDemo(remaining);
+      if (!updated) return state;
+      updated.id = mergeId;
+      updated.clipId = mergeId;
+      updated.clientClipUid = mergeId;
+      return { queue: [...state.queue.slice(0, index), updated, ...state.queue.slice(index + 1)] };
+    });
+    return nextSelectedId;
+  },
+
+  /** Split a merged queue item back into its original standalone items in place. */
+  unmergeItem(id) {
+    let restoredFirstId = null;
+    set((state) => {
+      const index = state.queue.findIndex((item) => item.id === id);
+      if (index < 0) return state;
+      const target = state.queue[index];
+      const restored = unmergeQueueItem(target);
+      if (restored.length <= 1) return state;
+      restoredFirstId = restored[0]?.id ?? null;
+      const next = [
+        ...state.queue.slice(0, index),
+        ...restored,
+        ...state.queue.slice(index + 1),
+      ];
+      return { queue: next, focusId: restoredFirstId };
+    });
+    return restoredFirstId;
   },
 
   updateQueueEdit(id, field, key, value) {

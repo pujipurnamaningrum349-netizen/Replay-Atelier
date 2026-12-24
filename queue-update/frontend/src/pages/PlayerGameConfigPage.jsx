@@ -30,7 +30,7 @@ export default function PlayerGameConfigPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => void s.refreshConfigBackupStatus()}
+            onClick={() => void s.refreshConfigBackupStatus()} disabled={loading} aria-busy={loading}
             className="inline-flex items-center gap-1.5 rounded-md border border-cs2-border bg-cs2-bg-hover px-3 py-2 text-[12px] font-semibold text-cs2-text-secondary hover:border-cs2-accent/45 hover:text-cs2-text-primary"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden />
@@ -46,7 +46,7 @@ export default function PlayerGameConfigPage() {
           </button>
         </div>
 
-        {loading ? (
+        {loading && !st ? (
           <div className="flex items-center gap-2 rounded-lg border border-cs2-border bg-cs2-bg-card px-4 py-3 text-[12px] text-cs2-text-secondary">
             <Loader2 className="h-4 w-4 animate-spin text-cs2-accent" aria-hidden />
             {t("playercfg.loading")}

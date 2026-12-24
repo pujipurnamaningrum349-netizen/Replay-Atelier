@@ -11,7 +11,7 @@ export function normalizeUpdateMode(value) {
   return String(value || "").trim().toLowerCase() === "force" ? "force" : "normal";
 }
 
-function createBackendGitHubUpdateCheck(onStatus) {
+function createBackendGitHubUpdateCheck(onStatus, canInstall) {
   let cancelled = false;
   let confirmWait = null;
   let pollTimer = null;
@@ -171,6 +171,12 @@ function createBackendGitHubUpdateCheck(onStatus) {
             });
             const webview = window.chrome?.webview;
             if (webview?.postMessage) {
+              // The user may start a job after confirming a large download.
+              // Wait locally, without continuing to poll the download API.
+              while (!cancelled && !canInstall()) {
+                await new Promise(wake => setTimeout(wake, 1000));
+              }
+              if (cancelled) { resolve(); return; }
               const onDesktopMessage = (event) => {
                 if (typeof event.data === "string" && event.data.startsWith("atelier-update|error|")) {
                   webview.removeEventListener?.("message", onDesktopMessage);
@@ -236,9 +242,9 @@ function createBackendGitHubUpdateCheck(onStatus) {
  * - WebView2（Replay-Atelier）：走本地后端 /api/app/update-info + GitHub Releases 下载 + 静默安装包升级
  * - Tauri（历史壳）：保留兼容分支
  */
-export function createDesktopUpdateCheck(onStatus) {
+export function createDesktopUpdateCheck(onStatus, canInstall = () => true) {
   if (!isTauriDesktop() || !desktopBridge?.checkForUpdate) {
-    return createBackendGitHubUpdateCheck(onStatus);
+    return createBackendGitHubUpdateCheck(onStatus, canInstall);
   }
 
   let cancelled = false;

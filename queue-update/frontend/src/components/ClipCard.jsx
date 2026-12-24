@@ -320,6 +320,7 @@ export default function ClipCard({
           {onEnqueue || inQueue ? (
             <QueueAddButton
               queued={inQueue}
+              clipUid={clip.client_clip_uid}
               disabled={ftdEnqueueBlocked || posthumousBlocked || !clip.client_clip_uid}
               onAdd={onEnqueue && clip.client_clip_uid ? () => onEnqueue(clip.client_clip_uid) : undefined}
               onRemove={onDequeue}

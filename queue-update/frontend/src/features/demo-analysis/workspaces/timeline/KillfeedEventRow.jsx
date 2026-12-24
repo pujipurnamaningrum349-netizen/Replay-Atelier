@@ -53,6 +53,7 @@ function modifierBadgeKeys(mods, flashAssistLine) {
  *   event: Record<string, unknown>,
  *   focusedPlayer?: string,
  *   queued?: boolean,
+ *   clipUid?: string,
  *   onRowClick?: () => void,
  *   onRowRemove?: () => void,
  *   roundNumber?: number,
@@ -65,6 +66,7 @@ export default function KillfeedEventRow({
   event,
   focusedPlayer = "",
   queued = false,
+  clipUid,
   onRowClick,
   onRowRemove,
   roundNumber,
@@ -164,8 +166,8 @@ export default function KillfeedEventRow({
       size="sm"
       className="ml-auto"
       queued={queued}
+      clipUid={clipUid}
       label={t("analysis.queueAddShort")}
-      queuedLabel={t("analysis.queued")}
       onAdd={clickable ? onRowClick : undefined}
       onRemove={onRowRemove}
     />

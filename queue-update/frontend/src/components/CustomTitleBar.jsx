@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronsDown, Copy, Minus, Square, X } from "lucide-react";
 import { desktopBridge, isDesktopApp } from "../desktop/desktopBridge";
+import { startWindowDrag, toggleWindowSize } from "../desktop/windowDrag";
 import { useT } from "../i18n/useT.js";
 import { useLocaleStore } from "../i18n/localeStore.js";
 import "./customTitleBar.css";
@@ -47,7 +48,9 @@ export default function CustomTitleBar({ children }) {
   ];
 
   return <header className="atelier-caption relative flex shrink-0 items-center border-b border-cs2-border-subtle bg-cs2-bg-card text-cs2-text-primary"
-    data-testid="custom-titlebar" data-tauri-drag-region>
+    data-testid="custom-titlebar" data-tauri-drag-region data-webview={integrated || undefined}
+    onPointerDown={integrated ? startWindowDrag : undefined}
+    onDoubleClick={integrated ? toggleWindowSize : undefined}>
     {children}
     <div className="atelier-caption-drag h-full flex-1" data-tauri-drag-region />
     <div className="atelier-caption-actions flex h-full shrink-0">

@@ -54,7 +54,7 @@ export function usePlayDemoToast() {
             {playToast.ok ? t("library.playToastOk") : t("library.playToastFail")}
           </span>
           <span
-            className="max-w-[260px] truncate font-mono text-[11px] text-cs2-text-muted"
+            className="max-w-[320px] break-all text-[12px] text-cs2-text-secondary"
             title={playToast.label}
           >
             {playToast.label}

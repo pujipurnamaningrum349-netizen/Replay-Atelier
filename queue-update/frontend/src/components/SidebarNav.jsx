@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
+import { startWindowDrag, toggleWindowSize } from "../desktop/windowDrag";
 import { ArrowUpCircle, BarChart3, BookOpen, ListVideo, Scissors, FileText, Film, FolderOpen, Gem, GripVertical, Library, ListOrdered, Loader2, Moon, Package, PanelLeft, Pin, Settings, Sun } from "lucide-react";
 import API from "../api/api";
 import { useAppShell } from "../context/AppShellContext";
@@ -105,6 +106,8 @@ export default function SidebarNav({
   const [dropTarget, setDropTarget] = useState(null);
   const dragStartRef = useRef(null);
   const dragItemRef = useRef(null);
+  const sidebarRef = useRef(null);
+  const dragWidthRef = useRef(null);
   const navRef = useRef(null);
   const pinFocusRef = useRef(null);
   const theme = useThemeStore(state => state.theme);
@@ -123,17 +126,34 @@ export default function SidebarNav({
     const previousUserSelect = document.body.style.userSelect;
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
+    let frame = 0;
     const onPointerMove = event => {
       const start = dragStartRef.current;
       if (!start) return;
-      setLayout(current => ({
-        ...current,
-        width: clampWidth(start.width + event.clientX - start.clientX)
-      }));
+      const nextWidth = clampWidth(start.width + event.clientX - start.clientX);
+      dragWidthRef.current = nextWidth;
+      if (sidebarRef.current) sidebarRef.current.style.width = `${nextWidth}px`;
+      if (!frame) {
+        frame = globalThis.requestAnimationFrame?.(() => {
+          frame = 0;
+          if (sidebarRef.current && dragWidthRef.current != null) {
+            sidebarRef.current.style.width = `${dragWidthRef.current}px`;
+          }
+        }) ?? 0;
+      }
     };
     const onPointerUp = () => {
+      if (frame) globalThis.cancelAnimationFrame?.(frame);
+      const finalWidth = dragWidthRef.current;
       dragStartRef.current = null;
+      dragWidthRef.current = null;
       setResizing(false);
+      if (finalWidth != null) {
+        setLayout(current => current.width === finalWidth ? current : {
+          ...current,
+          width: finalWidth
+        });
+      }
     };
     globalThis.addEventListener("pointermove", onPointerMove);
     globalThis.addEventListener("pointerup", onPointerUp, {
@@ -143,6 +163,7 @@ export default function SidebarNav({
       once: true
     });
     return () => {
+      if (frame) globalThis.cancelAnimationFrame?.(frame);
       globalThis.removeEventListener("pointermove", onPointerMove);
       globalThis.removeEventListener("pointerup", onPointerUp);
       globalThis.removeEventListener("pointercancel", onPointerUp);
@@ -193,7 +214,7 @@ export default function SidebarNav({
   };
   const onDragStart = (event, path) => {
     event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", path);
+    event.dataTransfer.setData("application/x-atelier-menu-item", path);
     dragItemRef.current = path;
     setDragging(path);
   };
@@ -250,20 +271,20 @@ export default function SidebarNav({
       <li
         key={path}
         data-sidebar-item={path}
+        draggable={editing}
+        onDragStart={editing ? (event) => onDragStart(event, path) : undefined}
+        onDragEnd={editing ? finishDrag : undefined}
         data-insert={dropTarget?.path===path ? (dropTarget.after?"bottom":"top") : undefined}
         onDragOver={editing ? (event) => onDragOver(event, path) : undefined}
         onDrop={editing ? (event) => onDrop(event, path) : undefined}
-        className={"relative flex min-w-0 items-center " + (editing ? "py-0.5 " : "") + (dragging === path ? "opacity-60" : "")}
+        className={"relative flex min-w-0 items-center " + (editing ? "cursor-grab select-none py-0.5 active:cursor-grabbing " : "") + (dragging === path ? "opacity-60" : "")}
       >
         {editing ? (
           <button
             type="button"
-            draggable
             aria-label={t("nav.moveItem", { name })}
             title={t("nav.moveItem", { name })}
             className={EDIT_CONTROL + " cursor-grab active:cursor-grabbing"}
-            onDragStart={(event) => onDragStart(event, path)}
-            onDragEnd={finishDrag}
             onKeyDown={(event) => moveFromKeyboard(event, path)}
           >
             <GripVertical className="pointer-events-none h-4 w-4" aria-hidden />
@@ -278,7 +299,7 @@ export default function SidebarNav({
           aria-disabled={guarded && disabled ? true : undefined}
           className={({ isActive }) => [
             "app-sidebar__nav-item relative flex h-9 min-w-0 flex-1 items-center rounded-lg text-[12px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.985]",
-            collapsed ? "justify-center px-0" : editing ? "gap-2 px-2" : "gap-2.5 px-2.5",
+            collapsed ? "justify-center px-0" : editing ? "pointer-events-none gap-2 px-2" : "gap-2.5 px-2.5",
             isActive ? "app-sidebar__nav-item--active bg-cs2-accent-soft font-semibold text-cs2-accent" : "text-cs2-text-secondary hover:bg-cs2-bg-hover hover:text-cs2-text-primary",
             guarded && disabled ? "pointer-events-none opacity-40" : "",
           ].join(" ")}
@@ -287,8 +308,8 @@ export default function SidebarNav({
           {!collapsed ? <span className="min-w-0 flex-1 truncate">{name}</span> : null}
           {queue ? (
             <span className={[
-              "flex items-center justify-center bg-cs2-accent font-mono font-black text-cs2-text-on-accent",
-              collapsed ? "absolute right-0 top-0 h-4 min-w-4 rounded-full px-1 text-[8px]" : "min-w-5 rounded-md px-1.5 text-[9px] leading-5",
+              "flex shrink-0 items-center justify-center bg-cs2-accent font-sans font-bold tabular-nums text-cs2-text-on-accent",
+              collapsed ? "absolute right-0 top-0 h-4 min-w-4 rounded-full px-1 text-[10px] leading-4" : "h-5 min-w-5 rounded-md px-1.5 text-[12px] leading-5",
             ].join(" ")}>{queueLength}</span>
           ) : null}
         </NavLink>
@@ -329,11 +350,12 @@ export default function SidebarNav({
       : t("nav.checkUpdate");
   const versionBadge = typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? `v${__APP_VERSION__}` : "";
 
-  return <aside className="app-sidebar relative flex h-screen shrink-0 flex-col border-r border-cs2-border-subtle bg-cs2-bg-sidebar text-cs2-text-primary" style={{
+  return <aside ref={sidebarRef} className="app-sidebar relative flex h-screen shrink-0 flex-col border-r border-cs2-border-subtle bg-cs2-bg-sidebar text-cs2-text-primary" style={{
     width: `${visibleWidth}px`,
     zIndex: SIDEBAR_Z_INDEX
   }} data-collapsed={collapsed ? "true" : "false"} data-resizing={resizing ? "true" : "false"} data-testid="app-sidebar">
-      <div className="app-sidebar__header flex h-[50px] shrink-0 items-center border-b border-cs2-border-subtle px-2" data-tauri-drag-region>
+      <div className="app-sidebar__header flex h-[50px] shrink-0 select-none items-center border-b border-cs2-border-subtle px-2" data-tauri-drag-region
+        onPointerDown={startWindowDrag} onDoubleClick={toggleWindowSize}>
         {!collapsed ? <div className="flex min-w-0 flex-1 items-center gap-2 px-1" data-tauri-drag-region>
             <img src={`${import.meta.env.BASE_URL}${theme === "dark" ? "atelier-white.png" : "cs2-insight-logo.png"}?v=27`} alt="" width={28} height={28} className="h-7 w-7 shrink-0" data-tauri-drag-region />
             <span className="min-w-0 text-[13px] font-bold leading-tight tracking-tight [overflow-wrap:anywhere]" title={t("nav.brand")} data-tauri-drag-region>
@@ -465,6 +487,7 @@ export default function SidebarNav({
         clientX: event.clientX,
         width: layout.width
       };
+      dragWidthRef.current = layout.width;
       setResizing(true);
     }} onDoubleClick={() => setLayout(current => ({
       ...current,

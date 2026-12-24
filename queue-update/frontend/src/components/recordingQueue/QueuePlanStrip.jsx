@@ -197,7 +197,7 @@ export function planSummaryKey(item, globalPacing) {
 /**
  * @param {{ item: object, globalPacing: object, roundPlan?: object, estimateSec?: number | null, canSelectKills?: boolean, disabled?: boolean }} props
  */
-export default function QueuePlanStrip({ item, globalPacing, roundPlan, estimateSec, canSelectKills = false, canEditSegments = false, disabled = false }) {
+export default function QueuePlanStrip({ item, globalPacing, roundPlan, estimateSec, saveReplayHold, canSelectKills = false, canEditSegments = false, disabled = false }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [selectedSegment, setSelectedSegment] = useState(null);
@@ -365,7 +365,9 @@ export default function QueuePlanStrip({ item, globalPacing, roundPlan, estimate
       )}
       {showKillSelection && canEditSegments && (!item.separateKills || item.keepKillMontage) && (
         <QueueKillGrouping key={outputMode + ":" + [...omitted].join(",")} item={item} plan={roundPlan?.plan} globalPacing={globalPacing}
-          disabled={disabled} onChange={() => setSelectedSegment(null)} />
+          disabled={disabled} selectedSegment={selectedSegment} segmentPanelId={segmentPanelId}
+          onSelectSegment={(key) => setSelectedSegment((current) => current === key ? null : key)}
+          onChange={() => setSelectedSegment(null)} />
       )}
       {(item.separateKills || usesGroupedReplays(item) || (canEditSegments && Boolean(roundPlan))) && !roundPlan?.plan && roundPlan?.status !== "ready" && (
         roundPlan?.status === "error" ? (
@@ -426,6 +428,7 @@ export default function QueuePlanStrip({ item, globalPacing, roundPlan, estimate
           segment={selectedBlock.segment}
           plan={roundPlan.plan}
           events={events}
+          saveReplayHold={saveReplayHold}
           disabled={disabled}
         />
       )}

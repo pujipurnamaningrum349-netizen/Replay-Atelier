@@ -140,23 +140,20 @@ export function resolveMatchMetaForQueueItem(item, uploadedDemos, parsedMatches,
 }
 
 /**
- * [Recording V3] 将录制队列转为 POST /api/recording/queue 的 requests 数组。
- * @param {import("../stores/recordingQueueStore").RecordingQueueItem[]} queue
- * @param {import("../stores/recordingQueueStore").PacingOverride} globalPacing
- * @param {unknown[]} uploadedDemos
- * @param {unknown[]} parsedMatches
- * @param {unknown[]} [demoLibraryItems]
+ * [Recording V3] 将录制队列转为 { requests, mergeGroups }。
+ * 跨 Demo 融合条目会展开为其子项请求，并在 mergeGroups 中记录需要自动拼接的 request_id 顺序。
  */
-export function buildRecordingQueueRequestsFromQueue(queue, globalPacing, uploadedDemos, parsedMatches, demoLibraryItems) {
+export function buildRecordingQueuePayloadFromQueue(queue, globalPacing, uploadedDemos, parsedMatches, demoLibraryItems) {
   const baseGlobal = {
     ...BACKEND_DEFAULT_PACING,
     ...stripGlobalPacingMetaKeys(globalPacing || {}),
   };
   const requests = [];
-  for (const it of queue) {
+  const mergeGroups = [];
+  const buildOne = (it) => {
     const mm = resolveMatchMetaForQueueItem(it, uploadedDemos, parsedMatches, demoLibraryItems);
     const dto = buildDtoFromQueueItem(it, mm, baseGlobal);
-    if (!dto) continue;
+    if (!dto) return null;
     const omitted = omittedQueueKillTicks(it);
     if (omitted.length) {
       if (!it.keepKillMontage) {
@@ -182,7 +179,23 @@ export function buildRecordingQueueRequestsFromQueue(queue, globalPacing, upload
       dto.kill_transitions = ticks.slice(1).map((tick, index) => [ticks[index], tick].join(":"))
         .filter((key) => !continuous.has(key)).map((key) => it.killTransitions[key]).filter(Boolean);
     }
-    requests.push(dto);
+    return dto;
+  };
+  for (const it of queue) {
+    if (it?.crossDemoMerge && Array.isArray(it.mergedFromItems) && it.mergedFromItems.length >= 2) {
+      const groupIds = [];
+      for (const child of it.mergedFromItems) {
+        const dto = buildOne(child);
+        if (!dto) continue;
+        dto[Symbol.for("atelier.queueIds")] = [it.id];
+        requests.push(dto);
+        groupIds.push(dto.request_id);
+      }
+      if (groupIds.length >= 2) mergeGroups.push(groupIds);
+      continue;
+    }
+    const dto = buildOne(it);
+    if (dto) requests.push(dto);
   }
   // 「回合时间线」开关：录制时按阈值合并间隔相近的击杀/死亡镜头（镜头类型仍为时间线）。
   if (useRecordingQueue.getState().mergeTimelineClipsEnabled) {
@@ -191,7 +204,23 @@ export function buildRecordingQueueRequestsFromQueue(queue, globalPacing, upload
       BACKEND_DEFAULT_PACING.max_gap_sec ||
       12;
     const tickRate = Number(requests?.[0]?.demo?.tick_rate) || 64;
-    return mergeTimelineRequestsForRecording(requests, { thresholdSec, tickRate });
+    return { requests: mergeTimelineRequestsForRecording(requests, { thresholdSec, tickRate }), mergeGroups };
+  }
+  return { requests, mergeGroups };
+}
+
+/**
+ * [Recording V3] 将录制队列转为 POST /api/recording/queue 的 requests 数组。
+ * @param {import("../stores/recordingQueueStore").RecordingQueueItem[]} queue
+ * @param {import("../stores/recordingQueueStore").PacingOverride} globalPacing
+ * @param {unknown[]} uploadedDemos
+ * @param {unknown[]} parsedMatches
+ * @param {unknown[]} [demoLibraryItems]
+ */
+export function buildRecordingQueueRequestsFromQueue(queue, globalPacing, uploadedDemos, parsedMatches, demoLibraryItems) {
+  const { requests, mergeGroups } = buildRecordingQueuePayloadFromQueue(queue, globalPacing, uploadedDemos, parsedMatches, demoLibraryItems);
+  if (mergeGroups.length) {
+    Object.defineProperty(requests, Symbol.for("atelier.mergeGroups"), { value: mergeGroups, enumerable: false });
   }
   return requests;
 }

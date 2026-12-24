@@ -1,4 +1,6 @@
+import { isAtelierBuild } from "../../utils/atelierBuild";
 import { keepEdits } from "../../utils/recordAgain";
+import { distinctQueueItems } from "../../utils/queueIdentity";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import API from "../../api/api";
@@ -25,6 +27,7 @@ import { applyRecordingPlayerAliases, recordingAliasDemoTargets } from "../../ut
 
 /** Owns one recording session from preflight through recovery and result reporting. */
 export function useRecordingSessionController({
+  workspaceVisit,
   t,
   setProgressText,
   setQueueDrawerOpen,
@@ -35,7 +38,7 @@ export function useRecordingSessionController({
   parsedMatches,
   demoLibraryItems,
 }) {
-  const useAtelierConnection = typeof __APP_VERSION__ === "string" && __APP_VERSION__.includes("-atelier.");
+  const useAtelierConnection = isAtelierBuild();
   const inputs = useRef();
   inputs.current = { uploadedDemos, parsedMatches, demoLibraryItems };
   const [activeBatch, setActiveBatch] = useState([]);
@@ -122,9 +125,11 @@ export function useRecordingSessionController({
     let outcome = "failure";
     let claimed = [];
     // Only the submitted batch is locked. New selections stay editable in the store.
-    const putBack = (items) => {
-      if (items.length) useRecordingQueue.setState(({ queue }) => ({
-        queue: [...items.filter(item => !queue.some(q => q.id === item.id)), ...queue],
+    const putBack = (items, markFailed = false) => {
+      if (!items.length) return;
+      const tagged = markFailed ? items.map((item) => ({ ...item, returnedFromFailure: true })) : items;
+      useRecordingQueue.setState(({ queue }) => ({
+        queue: [...distinctQueueItems(tagged, queue), ...queue],
       }));
     };
     try {
@@ -139,6 +144,7 @@ export function useRecordingSessionController({
             parsedMatches,
             demoLibraryItems,
           );
+          const mergeGroups = requests[Symbol.for("atelier.mergeGroups")] ?? [];
           if (!requests.length) {
             setProgressText(t("app.queueNoRecordableClips"));
             return;
@@ -159,9 +165,10 @@ export function useRecordingSessionController({
             combat_stats_hud_enabled: session.combat_stats_hud_enabled !== false,
             ...(warmupForApi?.spec_stats_enabled ? { spec_stats_enabled: true } : {}),
           };
-          const body = isHlae ? { requests, fps: capture.fps, ...output } : {
+          const body = isHlae ? { requests, fps: capture.fps, ...output, ...(mergeGroups.length ? { merge_groups: mergeGroups } : {}) } : {
             requests,
             ...output,
+            ...(mergeGroups.length ? { merge_groups: mergeGroups } : {}),
             warmup: warmupForApi,
             // One-click connection may discover a different port or password.
             // The backend uses those saved, verified settings for the actual job.
@@ -212,7 +219,24 @@ export function useRecordingSessionController({
           }));
           const failed = annotatedResults.filter(r => !r.success);
           if (failed.length) {
-            putBack(claimed.filter(q => failed.some(r => !r._queueItem || sources.get(r.source_request_id ?? r.request_id)?.includes(q.id))));
+            const succeededIds = new Set(
+              annotatedResults
+                .filter((r) => r.success)
+                .flatMap((r) => sources.get(r.source_request_id ?? r.request_id) ?? [])
+                .filter(Boolean),
+            );
+            const failedIds = new Set(
+              failed
+                .flatMap((r) => sources.get(r.source_request_id ?? r.request_id) ?? [])
+                .filter(Boolean),
+            );
+            const hasUnmatchedFailure = failed.some(
+              (r) => !(sources.get(r.source_request_id ?? r.request_id)?.length),
+            );
+            putBack(
+              claimed.filter((q) => failedIds.has(q.id) || (hasUnmatchedFailure && !succeededIds.has(q.id))),
+              true,
+            );
             const completedByItem = new Map();
             for (const result of annotatedResults) {
               const itemId = result._queueItem?.id;
@@ -304,7 +328,7 @@ export function useRecordingSessionController({
           if (!batch.length || !useRecordingPreferences.getState().autoNext) { outcome = "success"; break; }
       }
     } catch (error) {
-      putBack(claimed);
+      putBack(claimed, true);
       const { text: detail, code: blockedCode } = parseRecordingApiError(
         error,
         t,
@@ -325,7 +349,8 @@ export function useRecordingSessionController({
       const waiting = useRecordingQueue.getState().queue.length;
       const mode = useRecordingPreferences.getState().results;
       const dialog = history.length > 0 && (mode === "dialog" || (mode === "auto" && submitted === 1));
-      setNotice({ outcome, saved, waiting, hidden: dialog || mode === "quiet" });
+      const stockWeatherCount = history.filter(r => r.success && r.weather_fallback_map).length;
+      setNotice({ outcome, saved, waiting, stockWeatherCount, hidden: dialog || mode === "quiet" });
       if (dialog) setRecordingResultModalOpen(true);
       notifyQueue(outcome, saved, waiting);
       if (outcome !== "success") void refreshConfigBackupStatus();
@@ -345,11 +370,17 @@ export function useRecordingSessionController({
   ]);
 
   const openBatchWarmup = useCallback(async (capture) => {
-    if (!queue.length || batchRecording) return;
+    if (!queue.length || batchRecording || workspaceVisit?.active === false) return;
+    const leftPage = () => {
+      if (workspaceVisit?.active !== false) return false;
+      setProgressText(text => text === t("app.checkingPlayerConfig") || text === t("app.checkingObsConnection") ? "" : text);
+      return true;
+    };
     prepareSound();
     setProgressText(t("app.checkingPlayerConfig"), { loading: true });
     try {
       const { data: status } = await API.get("/config-backup/status");
+      if (leftPage()) return;
       setConfigBackupStatus(status && typeof status === "object" ? status : null);
       if (status?.restore_required) {
         setProgressText("");
@@ -358,6 +389,7 @@ export function useRecordingSessionController({
         return;
       }
     } catch {
+      if (leftPage()) return;
       if (configBackupStatus?.restore_required) {
         setProgressText("");
         setRecordingBlockedMessage(t("app.recordBlockedConfigNotRestored"));
@@ -377,6 +409,7 @@ export function useRecordingSessionController({
       const automatic = useAtelierConnection && useRecordingPreferences.getState().autoConnect;
       if (automatic) {
         await startObsSetup();
+        if (leftPage()) return;
         const { phase } = useObsSetup.getState();
         if (phase === "idle" || phase === "cancelled") { setProgressText(""); return; }
         if (phase !== "ready" && !(phase === "review" && !useRecordingPreferences.getState().autoCalibrate)) {
@@ -385,6 +418,7 @@ export function useRecordingSessionController({
         }
       }
       const data = automatic ? useObsSetup.getState().connection : (await API.post("/obs/config-check", obsConfig)).data;
+      if (leftPage()) return;
       if (!data?.connected) {
         const messageKey = {
           install_not_found: "obscfg.connect.missing",
@@ -399,6 +433,7 @@ export function useRecordingSessionController({
         return;
       }
     } catch (error) {
+      if (leftPage()) return;
       const detail = error.response?.data?.detail;
       setProgressText(t("app.obsCheckFail", {
         msg: typeof detail === "string" ? detail : detail?.message || error.message,
@@ -418,7 +453,7 @@ export function useRecordingSessionController({
     setWarmupIntent("batch");
     setRecordWarmupOpen(true);
     setProgressText("");
-  }, [batchRecording, configBackupStatus, demoLibraryItems, handleWarmupConfirm, obsConfig, parsedMatches, queue, setProgressText, setQueueDrawerOpen, t, uploadedDemos, useAtelierConnection]);
+  }, [batchRecording, configBackupStatus, demoLibraryItems, handleWarmupConfirm, obsConfig, parsedMatches, queue, setProgressText, setQueueDrawerOpen, t, uploadedDemos, useAtelierConnection, workspaceVisit]);
 
   const handleRestorePlayerConfig = useCallback(async () => {
     setProgressText(t("app.restoringPlayerConfig"), { loading: true });

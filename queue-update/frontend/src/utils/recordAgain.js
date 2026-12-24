@@ -1,4 +1,6 @@
 import { useRecordingQueue } from "../stores/recordingQueueStore";
+import { distinctQueueItems, queueEditKey } from "./queueIdentity";
+import { queueKillEvents } from "./queueKillSelection";
 import { playerIdentityKey } from "./playerIdentity.js";
 
 export function analysisViewFromClipMeta(meta = {}) {
@@ -83,8 +85,9 @@ function edits(){
   return recent;
 }
 export function keepEdits(results) {
-  const added = results.filter(r=>r.success && r.recorded_clip_id && r._queueItems?.length)
-    .map(r=>({id:String(r.recorded_clip_id), items:r._queueItems}));
+  const added = results.filter(r => r.success && r.recorded_clip_id)
+    .map(r => ({ id: String(r.recorded_clip_id), outputPath: r.output_path, items: sourceEdits(r) }))
+    .filter(entry => entry.items.length);
   if (!added.length) return;
   recent = [...added,...edits().filter(e=>!added.some(a=>a.id===e.id))].slice(0,100);
   try {
@@ -96,28 +99,54 @@ export function keepEdits(results) {
     localStorage.setItem(key,data);
   } catch { /* Keep in-memory editing available if storage is full. */ }
 }
-export function mediaEdits(item) {
-  // A single file from a split job must open just that selected kill.
-  if (item.kill_fragment?.tick && item.planned_segments?.length) return null;
+function sourceEdits(result) {
+  return result._queueItems?.length ? result._queueItems : result._queueItem ? [result._queueItem] : [];
+}
+
+function outputEdits(output, items) {
+  const tick = Number(output.kill_fragment?.tick);
+  if (!tick) return items;
+  const parent = items.find(q => queueKillEvents(q.clipData).some(event => event.tick === tick));
+  if (!parent) return [];
+  const id = "media-" + (output.recorded_clip_id ?? output.id);
+  return [{
+    ...parent, id, clientClipUid: id, separateKills: true, keepKillMontage: false,
+    omittedFragmentTicks: queueKillEvents(parent.clipData).map(event => event.tick).filter(t => t !== tick),
+  }];
+}
+
+export function mediaEdits(item, source = {}) {
   const pathKey = value => value?.replace(/\\/g,"/").toLowerCase();
-  return edits().find(e=>e.id===String(item.id) && e.items?.some(q=>{
-    if (item.demo_path && q.demoPath) return pathKey(q.demoPath) === pathKey(item.demo_path);
-    return item.demo_filename && q.demoFilename === item.demo_filename;
-  }))?.items;
+  const paths = new Set([item.demo_path, source.path, ...(source.demo_paths ?? [])].filter(Boolean).map(pathKey));
+  // The recorder can substitute a hashed Demo cache path. Match the saved
+  // output and database id, retaining the Demo identity check for renamed files.
+  const entry = edits().find(e => e.id === String(item.id) && (
+    (item.output_path && pathKey(e.outputPath) === pathKey(item.output_path)) ||
+    e.items?.some(q => {
+      if (paths.size && q.demoPath) return paths.has(pathKey(q.demoPath));
+      return item.demo_filename && q.demoFilename === item.demo_filename;
+    })
+  ));
+  return entry && outputEdits(item, entry.items);
 }
 export function resultEdits(results) {
-  return [...new Map(results.flatMap(r=>r._queueItems?.length ? r._queueItems : r._queueItem ? [r._queueItem] : [])
-    .map(item=>[item.id,item])).values()];
+  const single = results.length === 1 && results[0].success && results[0].recorded_clip_id;
+  const items = single ? outputEdits(results[0], sourceEdits(results[0])) : results.flatMap(sourceEdits);
+  return [...new Map(items.map(item => [item.id, item])).values()];
 }
 export function restoreEdits(items) {
   if(!items?.length) return;
-  const ids = new Set(items.map(i=>i.id));
-  useRecordingQueue.setState(({queue})=>({
-    queue:[...items.map(i=>({
-      ...(queue.find(q=>q.id===i.id) || structuredClone(i)), manualStart:true,
-    })), ...queue.filter(q=>!ids.has(q.id))],
-    focusId:items[0].id
-  }));
+  useRecordingQueue.setState(({queue})=>{
+    const byId = new Map(queue.map(item => [item.id, item]));
+    const byEdit = new Map(queue.map(item => [queueEditKey(item), item]));
+    const restored = distinctQueueItems(items.map(item => {
+      const key = queueEditKey(item);
+      const draft = byId.get(item.id) || (key && byEdit.get(key)) || structuredClone(item);
+      return { ...draft, manualStart: true };
+    }));
+    const ids = new Set(restored.map(item => item.id));
+    return { queue: [...restored, ...queue.filter(item => !ids.has(item.id))], focusId: restored[0].id };
+  });
 }
 
 function detectXraySplitMode(parts) {

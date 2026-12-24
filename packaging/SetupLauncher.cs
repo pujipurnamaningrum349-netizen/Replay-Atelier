@@ -13,11 +13,11 @@ using Microsoft.Win32;
 [assembly:AssemblyTitle("Replay Atelier Setup")]
 [assembly:AssemblyProduct("Replay Atelier")]
 [assembly:AssemblyCompany("Sunrise")]
-[assembly:AssemblyVersion("2.8.5.41")]
-[assembly:AssemblyFileVersion("2.8.5.41")]
+[assembly:AssemblyVersion("2.9.4.0")]
+[assembly:AssemblyFileVersion("2.9.4.0")]
 
 public static class BrandedSetup {
- public const string Version="2.8.5-atelier.41";
+ public const string Version="2.9.4";
  public static byte[] Resource(string name){using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name)){if(input==null)throw new IOException("Missing setup resource: "+name);using(var output=new MemoryStream()){input.CopyTo(output);return output.ToArray();}}}
  public static string Quote(string value){return "\""+System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(value,@"(\\*)""", "$1$1\\\""),@"(\\+)$","$1$1")+"\"";}
  public static string ExtractEngine(){

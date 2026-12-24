@@ -33,7 +33,7 @@ export function LibraryOrganizer({ filters, setFilters, items, count, onManage, 
   }, [catalog, items, revision]);
   const data = catalog || fetched;
   return (
-    <div className="lib-organizer">
+    <div className="lib-organizer" data-selected={count > 0}>
       <div className="lib-folder-select">
         <Folder size={15} aria-hidden />
         <SelectMenu

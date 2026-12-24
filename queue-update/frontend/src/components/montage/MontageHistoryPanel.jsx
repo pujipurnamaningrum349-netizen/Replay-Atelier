@@ -340,7 +340,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
   const [loadError, setLoadError] = useState(false);
   const requestRef = useRef(null);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [pendingDelete, setPendingDelete] = useState(null); // null | int[]
@@ -375,7 +375,11 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
         setCategories(Array.isArray(data.categories) ? data.categories.filter(v => typeof v === "string") : []);
       }
       setPage(pageIdx);
-      setSelectedIds(new Set());
+      setSelectedIds(previous => {
+        if (!previous.size) return previous;
+        const remaining = new Set(rows.filter(row => previous.has(row.id)).map(row => row.id));
+        return remaining.size === previous.size ? previous : remaining;
+      });
     } catch {
       if (!controller.signal.aborted) setLoadError(true);
     } finally {
@@ -492,9 +496,10 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
               <p className="text-[12px] text-cs2-text-muted">{t("montage.poolControlsCount", { n: total })}</p>
             </div>
 
-            {loading && <Loader2 className="h-4 w-4 animate-spin text-cs2-text-muted" />}
             <button
               type="button"
+              aria-busy={loading}
+              disabled={loading}
               onClick={() => load(page)}
               title={t("montage.historyRefreshTitle")}
               className="rounded-lg p-2 text-cs2-text-muted hover:bg-cs2-bg-input/50 hover:text-cs2-text-secondary"
@@ -603,7 +608,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
               <RecordAgainPolicyBanner className="mb-3" />
             ) : null}
             {loading && items.length === 0 ? (
-              <div className="flex h-40 items-center justify-center text-cs2-text-muted">
+              <div className="delayed-feedback flex h-40 items-center justify-center text-cs2-text-muted">
                 <Loader2 className="h-6 w-6 animate-spin" />
               </div>
             ) : items.length === 0 ? (

@@ -1,0 +1,42 @@
+/* Keep short requests from flashing an overlay or resizing the toolbar.
+   An invisible overlay still catches input while a blocking operation starts. */
+@keyframes control-reveal { from { opacity: 0; } to { opacity: 1; } }
+.delayed-feedback, section[role="status"][data-loading="true"] {
+  animation: control-reveal 120ms ease-out 200ms backwards;
+}
+
+button { -webkit-tap-highlight-color: transparent; }
+button:active[class*="active:scale-"] { scale: none; }
+button.lib-control:enabled:active,
+.lib-account-filter > button:active svg,
+.ra-glass[data-glass] > button:enabled:active { transform: none; }
+.ra-glass[data-glass]:has(> button:active)::before {
+  transform: translate3d(var(--pane-x),var(--pane-y),0);
+}
+.ra-glass[data-glass][data-glass-moving="true"]::before { filter: none; }
+
+/* Keep native disabled behavior. Don't dim and immediately undim transient buttons. */
+button:disabled:not([aria-busy="true"]) {
+  transition: color 120ms, border-color 120ms, background-color 120ms, opacity 100ms 200ms;
+}
+button[aria-busy="true"]:disabled { cursor: progress; opacity: 1; }
+button.queue-save-default:disabled { opacity: 1; }
+button[aria-busy="true"]:has(> .settings-control-icon:not(.lucide-refresh-cw)),
+button[aria-busy="true"]:not(:has(> svg)) {
+  transition: box-shadow 120ms 200ms;
+  box-shadow: inset 0 -2px var(--cs2-accent);
+}
+@keyframes control-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: no-preference) {
+  button[aria-busy="true"] > .lucide-refresh-cw,
+  button > :is(.lucide-refresh-ccw, .lucide-refresh-cw).animate-spin {
+    animation: control-turn 1s linear 200ms infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .delayed-feedback, section[role="status"][data-loading="true"] { animation-duration: 1ms; }
+  button > .animate-spin { animation: none; }
+}
+/* Keep status lights steady. Leave progress bars, playback and the launch timeline intact. */
+#root :is(.animate-pulse, .motion-safe\:animate-pulse) { animation: none; }
+#root .animate-ping { display: none; }

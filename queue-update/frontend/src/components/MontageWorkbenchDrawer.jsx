@@ -252,7 +252,6 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
       const { data } = await API.get("/recorded-clips", { params: { limit: 500, offset: 0, existing_only: true } });
       setItems(data.items || []);
     } catch {
-      setItems([]);
       showToast(t("montage.toastClipsLoadFail"));
     } finally {
       setLoading(false);
@@ -1382,10 +1381,21 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
     return String(dir).replace(/[/\\]+$/, "") + sep + fn;
   }, [effectiveOutputDir, outputFilename]);
 
-  const displayMontageTitle = useMemo(
-    () => draftName.trim() || stripMp4Extension(outputFilename).trim() || t("montage.untitledMontage"),
-    [draftName, outputFilename, t],
-  );
+  const displayMontageTitle = stripMp4Extension(outputFilename.trim()) || t("montage.untitledMontage");
+  const renameVideo = (value) => {
+    const name = stripMp4Extension(value.trim());
+    if (!name) {
+      showToast(t("montage.exportValidNoFilename"));
+      return;
+    }
+    const filename = ensureMp4Filename(name);
+    if (filename.length > 240 || /[\\/:*?"<>|\x00-\x1f]|\.$/.test(name) ||
+        /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) {
+      showToast(t("montage.invalidVideoName"));
+      return;
+    }
+    setOutputFilename(filename);
+  };
 
   const autosaveStatusLabel = useMemo(() => {
     if (draftDirty) return t("montage.autosaveDirty");
@@ -1492,6 +1502,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
         <MontageWorkbenchToolbar
           isPage={isPage}
           montageTitle={displayMontageTitle}
+          onRenameVideo={renameVideo}
           subtitle={t("montage.workbenchSubtitle")}
           autosaveLabel={autosaveStatusLabel}
           poolSelectedCount={librarySelectedIds.size}
@@ -1504,7 +1515,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
           onReverseOrder={handleReverseOrder}
           onSaveDraft={saveDraft}
           savingDraft={savingDraft}
-          saveDraftNameFallback={displayMontageTitle}
+          saveDraftNameFallback={draftName.trim() || displayMontageTitle}
           onHistory={() => setHistoryOpen(true)}
           onDrafts={() => setDraftsOpen(true)}
         />
@@ -1611,8 +1622,8 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
                 ) : null}
               </div>
               <div data-testid="montage-pool-list-card" className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-cs2-border bg-cs2-bg-card px-2 pb-3 pt-2">
-                {loading ? (
-                  <div className="flex items-center gap-2 py-10 text-xs text-cs2-text-secondary">
+                {loading && !items.length ? (
+                  <div className="delayed-feedback flex items-center gap-2 py-10 text-xs text-cs2-text-secondary">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     {t("montage.poolLoading")}
                   </div>
@@ -1860,7 +1871,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
       className="z-[110] flex justify-end bg-black/60 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="montage-title"
+      aria-label={displayMontageTitle}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

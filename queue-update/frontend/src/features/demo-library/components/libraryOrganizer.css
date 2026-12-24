@@ -72,6 +72,12 @@
 .lib-tags [data-kills="5"] { background: var(--cs2-red-surface); color: var(--cs2-red-on-surface); }
 .lib-list-notes { width: 158px; flex-shrink: 0; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
 .lib-tools { max-height: 60%; overflow-y: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .lib-tools [aria-busy="true"] > .library-refresh-icon {
+    animation: library-refresh 1s linear 200ms infinite;
+  }
+}
+@keyframes library-refresh { to { transform: rotate(360deg); } }
 .demo-library-results .demo-library-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 306px), 1fr));
   align-content: start;
@@ -131,18 +137,19 @@
 @container page (max-width: 1199px) {
   .lib-account-filter > button span { display: none; }
 }
-@container page (min-width: 940px) {
+@container page (min-width: 1020px) {
   .lib-tools .demo-library-querybar__controls:has(.lib-account-filter):not(:has(.demo-library-querybar__date-range)) {
     display: grid;
-    grid-template-columns: minmax(135px, 1.5fr) minmax(80px, 1fr) minmax(180px, 1.5fr)
-      minmax(88px, 1fr) minmax(95px, 1fr) minmax(180px, 1.4fr) auto;
+    column-gap: 6px;
+    grid-template-columns: minmax(218px, 2fr) minmax(88px, 1fr) minmax(175px, 1.6fr)
+      minmax(88px, 1fr) minmax(98px, 1fr) minmax(180px, 1.6fr) auto;
   }
   .lib-tools .demo-library-querybar__controls > select { width: 100%; text-overflow: ellipsis; }
 }
 @container page (min-width: 1200px) {
   .lib-account-filter { flex-basis: 222px; }
   .lib-tools .demo-library-querybar__controls:has(.lib-account-filter):not(:has(.demo-library-querybar__date-range)) {
-    grid-template-columns: minmax(160px, 1.5fr) 1fr minmax(223px, 1.5fr) 1fr 1fr minmax(205px, 1.4fr) auto;
+      grid-template-columns: minmax(220px, 1.9fr) 1fr minmax(223px, 1.5fr) 1fr 1fr minmax(205px, 1.4fr) auto;
   }
 }
 @container page (min-width: 1440px) {
@@ -273,7 +280,7 @@
 .lib-account-filter > button:enabled:hover svg { transform: scale(1.12); }
 .lib-account-filter > button:active svg { transform: scale(.95); }
 .demo-library-querybar__date-range { height: 32px; }
-@container page (max-width: 939px) {
+@container page (max-width: 1019px) {
   .lib-tools .demo-library-querybar__controls {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -282,16 +289,22 @@
   .lib-tools .demo-library-querybar__controls:not(:has(.lib-account-filter)) .demo-library-querybar__sort { grid-column: span 2; }
   .lib-tools .demo-library-querybar__controls > button { justify-content: center; }
 }
-@container page (min-width: 770px) and (max-width: 939px) {
+@container page (min-width: 770px) and (max-width: 1019px) {
   .lib-tools .demo-library-querybar__controls:has(.lib-account-filter) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .lib-tools .demo-library-querybar__controls:has(.lib-account-filter) .demo-library-querybar__search { grid-column: span 2; }
 }
-@container page (min-width: 850px) and (max-width: 999px) {
+@container page (min-width: 850px) and (max-width: 1149px) {
   .lib-organizer { gap: 6px; }
   .lib-organizer .lib-folder-select { width: 143px; }
   .lib-organizer .lib-control, .lib-organizer .lib-batch button, .lib-streaks button { padding-inline: 6px; }
+  .lib-organizer[data-selected="true"] .lib-streaks > span { padding-inline: 3px; }
+}
+@container page (max-width: 1009px) {
+  .lib-organizer[data-selected="true"] .lib-folder-select { flex: 1 1 145px; }
+  .lib-organizer[data-selected="true"] .lib-batch { flex-basis: 100%; margin-left: 0; }
+  .lib-organizer[data-selected="true"] .lib-batch > .lib-primary { margin-left: auto; }
 }
 @container page (max-width: 595px) {
   .lib-tools .demo-library-querybar__controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -324,6 +337,8 @@
   .lib-streaks { order: 2; flex-grow: 1; }
   .lib-streaks button { flex: 1; }
   .lib-organizer .lib-control[aria-pressed] { order: 3; }
+  .lib-organizer .lib-control[aria-expanded] { order: 1; }
+  .lib-organizer .lib-streaks { flex-basis: 240px; }
 }
 .library-compact-toggle { display: none; }
 @container page (max-width: 840px) {

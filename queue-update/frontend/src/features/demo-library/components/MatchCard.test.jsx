@@ -174,4 +174,31 @@ describe("Demo library card load shortcut", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps account edit target compact and places match date pencil after the timestamp aligned to the row", () => {
+    const onEditOwner = vi.fn();
+    const onEditMatchDate = vi.fn();
+    const { container } = render(
+      <MatchCard
+        {...baseProps(vi.fn())}
+        demo={{
+          ...demo,
+          match_date: "2026-12-18T04:33:00Z",
+          players: [{ name: "SUNRISE", steam_id: "76561198000000001", team_number: 2 }],
+        }}
+        accounts={[{ name: "SUNRISE", steam_id: "76561198000000001" }]}
+        onEditOwner={onEditOwner}
+        onEditMatchDate={onEditMatchDate}
+      />
+    );
+    const ownerBtn = screen.getByRole("button", { name: "设置 Demo 归属" });
+    expect(ownerBtn.className).toContain("w-fit");
+    expect(ownerBtn.className).toContain("self-start");
+    const dateRow = container.querySelector(".match-card__date");
+    expect(dateRow.className).toContain("items-center");
+    expect(dateRow.className).toContain("self-start");
+    const timeEl = dateRow.querySelector("time");
+    const dateBtn = screen.getByRole("button", { name: "编辑比赛时间" });
+    expect(timeEl.compareDocumentPosition(dateBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

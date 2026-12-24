@@ -1,3 +1,4 @@
+import { isAtelierBuild } from "../../utils/atelierBuild";
 import { useWorkshopComponent } from "../../hooks/useWorkshopComponent.js";
 import { useLocaleStore } from "../../i18n/localeStore.js";
 import { Gem, Film, ListVideo, Scissors, ChartNoAxesCombined } from "lucide-react";
@@ -6,6 +7,7 @@ import { Link } from "react-router-dom";
 import API from "../../api/api";
 import { getObsConfigStatus } from "../../api/obsConfigCenter";
 import { useAppShell } from "../../context/AppShellContext";
+import { hlaeReadiness, HlaeSetupSteps } from "../../components/HlaeSetup";
 import { obsConfigHasIssues } from "../../utils/obsConfigHealth";
 import { selectRecorder } from "../../stores/obsSetup";
 import { useT } from "../../i18n/useT.js";
@@ -26,8 +28,9 @@ import {
 function SetupChecklist() {
   const t = useT();
   const en = useLocaleStore(s => s.effectiveLocale) === "en";
-  const { recordingCaptureDefaults, batchRecording, saveRecordingCaptureDefaults, setProgressText } = useAppShell();
-  const atelier = typeof __APP_VERSION__ === "string" && __APP_VERSION__.includes("-atelier.");
+  const { recordingCaptureDefaults, batchRecording, saveRecordingCaptureDefaults, setProgressText, queue } = useAppShell();
+  const atelier = isAtelierBuild();
+  const preferredEngine = recordingCaptureDefaults?.engine;
   const [status, setStatus] = useState(null);
   const [obs, setObs] = useState("checking");
   const [checking, setChecking] = useState(true);
@@ -37,15 +40,14 @@ function SetupChecklist() {
     const request = ++revision.current;
     if (manual) setRefreshing(true);
     try {
-      const { data } = await API.get("/config/quick-check");
+      const { data } = await API.get("/config/quick-check", { timeout: 12000 });
       if (request !== revision.current) return;
       setStatus(data);
       setChecking(false);
-      if (!data?.obs_configured) {
+      if (!data?.obs_configured || (atelier && (preferredEngine ?? data.recording_engine) !== "obs")) {
         setObs("offline");
         return;
       }
-      if (manual) setObs("checking");
       try {
         const result = await getObsConfigStatus();
         if (request === revision.current) setObs(!result?.obs_connected ? "offline" :
@@ -64,14 +66,16 @@ function SetupChecklist() {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [atelier, preferredEngine]);
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => refresh(), 15000);
     return () => { ++revision.current; clearInterval(timer); };
   }, [refresh]);
 
-  const native = atelier && (recordingCaptureDefaults?.engine ?? status?.recording_engine ?? "hlae") === "hlae";
+  const native = atelier && (preferredEngine ?? status?.recording_engine ?? "hlae") === "hlae";
+  const hlae = hlaeReadiness(status, en);
+  const startInLibrary = native && !queue?.length && !batchRecording;
   const chooseMethod = (event, engine) => {
     if (!atelier || batchRecording || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     selectRecorder(engine);
@@ -101,18 +105,15 @@ function SetupChecklist() {
   const methods = [
     ...(atelier ? [{
       name: en ? "Built-in HLAE" : "HLAE 内录", engine: "hlae", icon: Clapperboard, primary: native,
-      ready: status?.cs2_path_ok && status?.hlae_ready && status?.ffmpeg_ok && steamOk,
-      message: en ? "HLAE is ready to record" : "您已可以用 HLAE 内录",
-      issue: !steamOk ? steamIssue : (en ? "Check CS2 and recording tools" : "请检查 CS2 和内录组件"),
-      description: en ? "No OBS needed. High frame rates take extra disk space and export time."
-        : "无需安装 OBS，适合高帧率录制。合成视频需要额外的磁盘空间和时间。",
-      action: en ? "Check paths" : "查看路径设置", to: "/settings?tab=paths",
+      ready: hlae.ready, message: hlae.title, issue: hlae.title,
+      description: en ? "Open a demo, select a player and queue the clips you want. Stay signed in to Steam and close any open CS2 session before recording."
+        : "打开 Demo，选择玩家和片段并加入队列。录制前请保持 Steam 登录，退出手动打开的 CS2。",
     }] : []),
     {
       name: "OBS Studio", engine: "obs", icon: RadioTower, primary: !native,
-      ready: status?.cs2_path_ok && status?.obs_configured && obs === "ready" && steamOk,
+      ready: !native && status?.cs2_path_ok && status?.obs_configured && obs === "ready" && steamOk,
       message: en ? "OBS is ready to record" : "您已可以用 OBS 录制",
-      issue: !steamOk ? steamIssue :
+      issue: native ? (en ? "Optional · Custom scenes and audio tracks" : "可选 · 自定义场景和音轨") : !steamOk ? steamIssue :
         obs === "review" ? (en ? "Review OBS settings" : "OBS 配置待检查") :
         obs === "unknown" ? (en ? "Connection unverified" : "暂时无法验证连接") :
         obs === "ready" ? (en ? "Check the CS2 path" : "请检查 CS2 路径") :
@@ -120,8 +121,8 @@ function SetupChecklist() {
         status?.obs_installed === false ? (en ? "OBS Studio not detected" : "未检测到 OBS Studio") :
         status?.obs_installed ? (en ? "Installed · Not connected" : "已检测到安装，等待连接") :
         (en ? "Connect and verify OBS" : "连接并检查 OBS"),
-      description: en ? "Customize scenes and audio tracks. Real-time capture depends on system load. Select OBS to check the installation and set it up."
-        : "可自定义场景和音轨，实时录制受电脑负载影响。选择 OBS 后会检查安装情况并按偏好自动配置。",
+      description: en ? "Select OBS to check the installation and automatically connect and configure it according to your preferences."
+        : "选择 OBS 后再检查安装情况，按你的偏好自动连接和配置。未安装时会提示你安装。",
       action: en ? "Select and set up OBS" : "选择并配置 OBS", to: "/settings?tab=video",
     },
   ];
@@ -138,15 +139,25 @@ function SetupChecklist() {
             </div>
             <div className={"flex items-center gap-1.5 text-xs font-medium " + (ready ? "text-cs2-emerald-on-surface" : "text-cs2-text-secondary")}>
               {ready ? <CheckCircle2 size={14} aria-hidden /> : <span className="mx-1 h-1.5 w-1.5 rounded-full bg-current" />}
-              {!status ? pending : ready ? message : issue}
+              {!status && !(native && engine === "obs") ? pending : ready ? message : issue}
             </div>
-            <p className="flex-1 text-xs leading-5 text-cs2-text-secondary">{description}</p>
-            <Link to={ready ? "/queue" : to} onClick={event => {
-              if (ready || engine === "obs") chooseMethod(event, engine);
-            }} className="inline-flex items-center gap-1 self-start text-xs font-semibold text-cs2-accent hover:underline">
-              {ready ? (primary || batchRecording ? (en ? "Open recording queue" : "前往录制队列") :
-                (en ? `Use ${name} and open queue` : `切换到 ${name} 并前往队列`)) : action}<ArrowRight size={14} aria-hidden />
-            </Link>
+            {engine === "hlae" && !ready ? <>
+              <HlaeSetupSteps steps={hlae.steps} onReady={() => refresh(true)} />
+              <button type="button" onClick={() => refresh(true)} disabled={checking || refreshing} aria-busy={refreshing}
+                className="mt-auto inline-flex items-center gap-1 self-start text-xs font-semibold text-cs2-accent hover:underline disabled:opacity-60">
+                <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} aria-hidden />
+                {en ? "Check again" : "重新检测"}
+              </button>
+            </> : <>
+              <p className="flex-1 text-xs leading-5 text-cs2-text-secondary">{description}</p>
+              <Link to={ready ? (startInLibrary ? "/library" : "/queue") : to} onClick={event => {
+                if (!primary || !ready) chooseMethod(event, engine);
+              }} className="inline-flex items-center gap-1 self-start text-xs font-semibold text-cs2-accent hover:underline">
+                {!ready ? action : startInLibrary ? (en ? "Open demo library" : "打开 Demo 库") :
+                  primary || batchRecording ? (en ? "Open recording queue" : "前往录制队列") :
+                  (en ? `Use ${name} and open queue` : `切换到 ${name} 并前往队列`)}<ArrowRight size={14} aria-hidden />
+              </Link>
+            </>}
           </article>
         ))}
       </div>
@@ -154,7 +165,7 @@ function SetupChecklist() {
     <section>
       <div className="flex items-start justify-between gap-2">
         <h2>{t("guide.checklistTitle")}</h2>
-        <button type="button" onClick={() => refresh(true)} disabled={checking || refreshing}
+        <button type="button" onClick={() => refresh(true)} disabled={checking || refreshing} aria-busy={refreshing}
           className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-xs text-cs2-text-secondary hover:bg-cs2-bg-hover disabled:opacity-60">
           <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} aria-hidden />{t("guide.checklistRefresh")}
         </button>

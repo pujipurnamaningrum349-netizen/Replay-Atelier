@@ -105,7 +105,7 @@ function AnalysisMapMaterialControl({ s, t, en }) {
     [RAIN_RECORDING_MAP_APPEARANCE]: {
       label: t("record.weatherEffectRain"),
       short: en ? "Rain" : "下雨反光",
-      desc: en ? "Raindrops & puddles (resets skybox)" : "动态下雨与地面积水倒影",
+      desc: t("record.weatherEffectRainSupportedMaps"),
     },
   };
 
@@ -241,10 +241,10 @@ function AnalysisMapMaterialControl({ s, t, en }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-colors ${
+        className={`inline-flex items-center border transition-colors ${
           modified
             ? "border-cs2-accent/55 bg-cs2-accent-soft text-cs2-accent"
-            : "border-cs2-border-subtle bg-cs2-bg-elevated text-cs2-text-primary hover:border-cs2-accent/45"
+            : "border-cs2-border bg-cs2-bg-input text-cs2-text-primary hover:border-cs2-accent/45"
         }`}
         title={t("record.mapMaterialTitle")}
       >
@@ -416,6 +416,8 @@ export default function DemoAnalysisPage() {
   const visibleClips = activeTag === ALL_TAG
     ? singleClips
     : singleClips.filter((clip) => (clip.context_tags || []).includes(activeTag));
+  const selectable = visibleClips.filter(clip => s.selectableClipUids?.has(clip.client_clip_uid));
+  const selectedCountInView = selectable.filter(clip => s.selectedClientClipUids.has(clip.client_clip_uid)).length;
   const weaponSummary = summarizeWeaponKills(s.roundTimeline);
   const modeCounts = {
     clips: singleClips.length,
@@ -516,17 +518,17 @@ export default function DemoAnalysisPage() {
             <div className="min-w-0"><h1 className="text-[15px] min-[1600px]:text-base font-black tracking-wide">{t("analysis.workspace.title")}</h1><p title={identity?.filename || s.currentFilename} className="truncate text-[11px] text-cs2-text-secondary">{identity?.map && <span className="mr-2 font-semibold uppercase">{identity.map}</span>}{identity?.text}</p></div>
           </div>
           <DemoSelector matches={matches} currentIndex={s.currentMatchIndex} onChange={s.setCurrentMatchIndex} />
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 @min-[1280px]/analysishead:order-[-1] @min-[1280px]/analysishead:ml-auto">
+          <div className="analysis-header-actions flex min-w-0 max-w-full flex-wrap items-center gap-2 @min-[1280px]/analysishead:order-[-1] @min-[1280px]/analysishead:ml-auto">
             <FreeRecording key={s.currentFilename + activePlayer} player={activePlayerLabel}/>
             <AnalysisMapMaterialControl s={s} t={t} en={locale === "en"} />
             <AnalysisFootprintButton entry={currentFootprintEntry} />
             <Link
               to="/queue"
               data-testid="analysis-queue-link"
-              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-cs2-accent-soft px-3 text-[11px] font-semibold text-cs2-accent transition-colors hover:brightness-110"
+              className="inline-flex items-center border border-cs2-accent/40 bg-cs2-accent-soft text-cs2-accent transition-colors hover:border-cs2-accent"
             >
               {t("analysis.workspace.queueLink", { n: s.queue?.length ?? 0 })}
-              <ArrowRight className="h-3 w-3" aria-hidden />
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden />
             </Link>
             <Button variant="secondary" size="sm" disabled={!currentUpload?.id && !currentUpload?.path} onClick={playCurrentDemo}>
               <Play className="h-3.5 w-3.5 fill-current" />
@@ -565,7 +567,7 @@ export default function DemoAnalysisPage() {
           <section className="flex h-full min-h-0 min-w-0 flex-col gap-2" data-testid="analysis-main-panel">
             <AnalysisViewNavigation activeTab={activeTab} onSelectTab={selectAnalysisTab} />
             <div className="analysis-center-surface flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="analysis-view-content-card">
-              <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
+              <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] p-3">
               {activeTab === "highlights" && (
                 <div className="space-y-3">
                   {!s.currentParsed ? <EmptyResult parsing={parsingCurrent} onAnalyze={() => void s.handleParse()} disabled={!canAnalyze} /> : !selectedPlayer ? (
@@ -703,12 +705,12 @@ export default function DemoAnalysisPage() {
               </div>
               {showDockedActionBar ? (
                 <ActionBar
-                  selectedCount={s.selectedRegularCount}
-                  totalCount={s.regularSelectableTotal}
-                  hasSelection={s.selectedClientClipUids.size > 0}
-                  onSelectAll={s.handleSelectAll}
+                  selectedCount={selectedCountInView}
+                  totalCount={selectable.length}
+                  hasSelection={selectedCountInView > 0}
+                  onSelectAll={() => s.handleSelectAll(selectable)}
                   onDeselectAll={s.handleDeselectAll}
-                  onAddSelectedToQueue={s.handleAddSelectedToQueue}
+                  onAddSelectedToQueue={() => s.handleAddSelectedToQueue(selectable)}
                   batchRecording={false}
                 />
               ) : null}

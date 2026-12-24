@@ -1,5 +1,6 @@
-import { mediaEdits, restoreEdits, rebuildMediaEdit } from "../../utils/recordAgain";
-import { Link, useInRouterContext, useNavigate } from "react-router-dom";
+import { mediaEdits, rebuildMediaEdit } from "../../utils/recordAgain";
+import { useOpenRecordingEditor } from "../../hooks/useOpenRecordingEditor";
+import { Link, useInRouterContext } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Clock3, Play, Layers3, Folder, RotateCcw } from "lucide-react";
 import API, { getRecordedClipStreamUrl } from "../../api/api";
@@ -14,7 +15,7 @@ import { RecordAgainDeleteDialog } from "./RecordAgainPolicyBanner.jsx";
 import { useRecordingPreferences } from "../../stores/recordingPreferences";
 
 function RecordAgainButton({item,en,onError,onChanged}) {
-  const navigate = useNavigate();
+  const openRecordingEditor = useOpenRecordingEditor();
   const [loading,setLoading] = useState(false);
   const [pendingItems, setPendingItems] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -41,10 +42,9 @@ function RecordAgainButton({item,en,onError,onChanged}) {
         setDeleting(false);
       }
     }
-    restoreEdits(items);
     if (remember) useRecordingPreferences.getState().update("recordAgainDeleteOld", mode);
     setPendingItems(null);
-    navigate("/queue");
+    openRecordingEditor(items);
   }
 
   async function restore() {
@@ -61,7 +61,7 @@ function RecordAgainButton({item,en,onError,onChanged}) {
         onError(en ? "Source Demo missing. Import it again." : "找不到原始 Demo，请重新导入后再试。");
         return;
       }
-      const cached = mediaEdits(item);
+      const cached = mediaEdits(item, data);
       const items = cached?.length
         ? cached.map(q => ({ ...q, demoPath: data.path }))
         : rebuildMediaEdit(item, data);

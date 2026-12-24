@@ -7,7 +7,7 @@ import { useDemoLibraryController } from "./useDemoLibraryController";
 import DemoLibraryToolbar from "./components/DemoLibraryToolbar";
 
 vi.mock("../../api/api", () => ({
-  default: { get: vi.fn(), patch: vi.fn() }, getDemosStreamUrl: () => "/stream",
+  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() }, getDemosStreamUrl: () => "/stream",
 }));
 
 const account = (id, name = id) => ({ steam_id: id, name, detected: true });
@@ -49,8 +49,9 @@ it("notifies for a newly detected ID, not a rename, reorder or restore, and reme
   expect(next.result.current.newAccounts).toEqual([account("fourth")]);
 });
 
-it("puts both notices beside the title and keeps the refresh button mounted", () => {
-  const onRefresh = vi.fn();
+it("keeps the refresh and scan buttons stable and coalesces repeated clicks", async () => {
+  let finish;
+  const onRefresh = vi.fn(() => new Promise(resolve => { finish = resolve; }));
   const ui = render(<DemoLibraryToolbar onRefresh={onRefresh} />);
   const button = screen.getByRole("button", { name: /刷新列表/ });
   ui.rerender(<DemoLibraryToolbar onRefresh={onRefresh} newAccounts={[account("id", "小明")]} newDownload />);
@@ -58,7 +59,28 @@ it("puts both notices beside the title and keeps the refresh button mounted", ()
   expect(status.parentElement).toBe(screen.getByRole("heading").parentElement);
   expect(status.textContent).toBe("新账号 · 小明 · 有新 Demo");
   fireEvent.click(button);
+  fireEvent.click(button);
   expect(onRefresh).toHaveBeenCalledOnce();
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  expect(button.disabled).toBe(false);
+  expect(screen.getByRole("button", {name: "扫描并发现"}).disabled).toBe(false);
+  await act(async () => finish());
+  expect(button.getAttribute("aria-busy")).toBe("false");
+});
+
+it("ignores a late batch result after leaving the library", async () => {
+  let finish;
+  API.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const workspaceVisit = { active: true };
+  const { result } = renderHook(() => useDemoLibraryController({
+    t: key => key, workspaceVisit, startupInitDone: false, analysis: {}, setProgressText: vi.fn(),
+  }));
+  let loading;
+  act(() => { loading = result.current.handleLoadSelectedLibraryDemos([29]); });
+  workspaceVisit.active = false;
+  await act(async () => { finish({ data: { failed: [{ id: 29 }] } }); await loading; });
+  expect(result.current.batchLoadError.open).toBe(false);
+  expect(result.current.libraryLoadingOverlay).toBe(false);
 });
 
 it("refreshes the same query, account, sort and page, with no resets on failure", async () => {

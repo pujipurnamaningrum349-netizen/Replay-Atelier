@@ -335,14 +335,6 @@ export default function DemoLibraryPage() {
     void s.handleLibraryBatchDelete(ids);
   }, [s]);
 
-  const onPageChange = useCallback(
-    (page) => {
-      s.setLibraryPage(page);
-      void s.refreshDemoLibrary(page, { manageLoading: false });
-    },
-    [s]
-  );
-
   const onRename = useCallback(
     (it) => {
       s.setLibraryRename({
@@ -436,7 +428,7 @@ export default function DemoLibraryPage() {
         onViewModeChange={setViewMode}
       />
 
-      <RecentFootprintsStrip compact />
+      <RecentFootprintsStrip compact collapseStorageKey="atelier:library-footprints-collapsed" />
 
       <LibraryOrganizer tagsOpen={tagsOpen} onToggleTags={() => setTagsOpen(v => !v)} filters={s.libraryAdvFilters} setFilters={s.setLibraryAdvFilters}
         items={s.demoLibraryItems} revision={folderRevision} catalog={folderCatalog} count={s.selectedLibraryDemoIds.size}
@@ -484,11 +476,11 @@ export default function DemoLibraryPage() {
           <progress aria-label={en?"Import progress":"入库进度"} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full accent-cs2-accent" value={progress.ids.size-progress.remaining} max={progress.ids.size}/>
           <span className="tabular-nums text-cs2-accent">{progress.ids.size-progress.remaining} / {progress.ids.size}</span>
         </div>}
-        <div className="demo-library-results min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 custom-scrollbar">
+        <div className="demo-library-results min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] p-4 custom-scrollbar">
           {s.libraryLoading && !s.demoLibraryItems.length ? (
-            <div className="flex h-32 flex-col items-center justify-center gap-3 text-cs2-text-muted text-sm"><progress className="h-1.5 w-48 accent-cs2-accent"/>{t("library.loading")}</div>
+            <div className="delayed-feedback flex h-32 flex-col items-center justify-center gap-3 text-cs2-text-muted text-sm"><progress className="h-1.5 w-48 accent-cs2-accent"/>{t("library.loading")}</div>
           ) : filteredRows.length === 0 ? (
-            <div className="flex h-32 items-center justify-center text-cs2-text-muted text-sm">{emptyMessage || t("library.noDemo")}</div>
+            <div className="delayed-feedback flex h-32 items-center justify-center text-cs2-text-muted text-sm">{emptyMessage || t("library.noDemo")}</div>
           ) : viewMode === "grid" ? (
             <div className="demo-library-grid grid gap-4">
               {filteredRows.map((it) => {
@@ -581,7 +573,7 @@ export default function DemoLibraryPage() {
             libraryPageSize={s.libraryPageSize}
             onPageSizeChange={s.setLibraryPageSize}
             libraryJumpDraft={s.libraryJumpDraft}
-            onPageChange={onPageChange}
+            onPageChange={s.setLibraryPage}
             onJumpDraftChange={s.setLibraryJumpDraft}
             onJumpSubmit={s.handleLibraryPageJump}
           />

@@ -14,6 +14,7 @@ import {
 import { appendLibraryFilterParams, DEFAULT_ADVANCED_FILTERS, hasActiveLibraryFilters } from "./libraryFilters";
 
 export function useDemoLibraryController({
+  workspaceVisit,
   t,
   navigate,
   setProgressText,
@@ -79,7 +80,6 @@ export function useDemoLibraryController({
   },[indexingProgress]);
   const [libraryJumpDraft, setLibraryJumpDraft] = useState("");
   const [libraryPageSize, setLibraryPageSize] = useState(12);
-  const libraryPageSizeEffectSkipRef = useRef(false);
   const [batchLoadError, setBatchLoadError] = useState({
     open: false,
     failed: [],
@@ -112,9 +112,8 @@ export function useDemoLibraryController({
     [libraryAdvFilters],
   );
 
-  useEffect(() => {
-    setLibraryPage(1);
-  }, [libraryAdvFiltersKey,libraryOrder,focusDemo]);
+  const viewKey = JSON.stringify([libraryAdvFiltersKey, libraryOrder, focusDemo, libraryPageSize]);
+  const previousView = useRef(viewKey);
 
   const appendFilterParams = useCallback(
     (params) => {
@@ -151,7 +150,10 @@ export function useDemoLibraryController({
           const ids = new Set([...(prev?.remaining ? prev.ids : []), ...pending]);
           return {ids,remaining:pending.length};
         });
-        setDemoLibraryItems(items);
+        // Stable rows keep the cards and folder catalogue intact on a no-op refresh.
+        setDemoLibraryItems(previous =>
+          previous.length === items.length && JSON.stringify(previous) === JSON.stringify(items)
+            ? previous : items);
         const total = typeof data.total === "number" ? data.total : null;
         if (total != null) {
           if (page > 1 && offset >= total) setLibraryPage(Math.max(1, Math.ceil(total / limit)));
@@ -178,7 +180,7 @@ export function useDemoLibraryController({
   const refreshCurrentView = async () => {
     // Only acknowledge updates visible at click time, never a later arrival.
     void libraryAccounts?.refresh?.();
-    const refreshed = await refreshDemoLibrary(libraryPage);
+    const refreshed = await refreshDemoLibrary(libraryPage, { manageLoading: false });
     if (refreshed) {
       setNewDownload(current => current === newDownload ? 0 : current);
       libraryAccounts?.acknowledgeAccounts?.();
@@ -189,19 +191,13 @@ export function useDemoLibraryController({
 
   const handleLibrarySearchSubmit = useCallback(() => {
     const next = librarySearchInput.trim();
-    setLibrarySearchQ(next);
-    setLibraryPage(1);
-    void refreshDemoLibrary(1, { manageLoading: true, searchQ: next });
-  }, [librarySearchInput, refreshDemoLibrary]);
-
-  useEffect(() => {
-    if (!libraryPageSizeEffectSkipRef.current) {
-      libraryPageSizeEffectSkipRef.current = true;
+    if (next === librarySearchQ && libraryPage === 1) {
+      void refreshDemoLibrary(1, { manageLoading: false });
       return;
     }
+    setLibrarySearchQ(next);
     setLibraryPage(1);
-    void refreshDemoLibraryRef.current(1, { manageLoading: false });
-  }, [libraryPageSize]);
+  }, [librarySearchInput, librarySearchQ, libraryPage, refreshDemoLibrary]);
 
   useEffect(() => {
     libraryPageRef.current = libraryPage;
@@ -277,9 +273,18 @@ export function useDemoLibraryController({
   }, []);
 
   useEffect(() => {
+    if (previousView.current !== viewKey) {
+      previousView.current = viewKey;
+      if (libraryPage !== 1) {
+        // Don't fetch the old page of the new filter before the page reset commits.
+        ++libraryRequestRef.current;
+        setLibraryPage(1);
+        return;
+      }
+    }
     if (!startupInitDone) return;
     void refreshDemoLibrary(libraryPage, { manageLoading: false });
-  }, [libraryPage, refreshDemoLibrary, startupInitDone]);
+  }, [libraryPage, refreshDemoLibrary, startupInitDone, viewKey]);
 
   useEffect(() => {
     if (!startupInitDone) return;
@@ -288,10 +293,6 @@ export function useDemoLibraryController({
       if (next === librarySearchQ) return;
       setLibrarySearchQ(next);
       setLibraryPage(1);
-      void refreshDemoLibraryRef.current(1, {
-        manageLoading: false,
-        searchQ: next,
-      });
     }, 400);
     return () => window.clearTimeout(timer);
   }, [librarySearchInput, librarySearchQ, startupInitDone]);
@@ -311,8 +312,7 @@ export function useDemoLibraryController({
     }
     setLibraryJumpDraft("");
     setLibraryPage(target);
-    void refreshDemoLibrary(target, { manageLoading: false });
-  }, [libraryJumpDraft, libraryTotalPages, refreshDemoLibrary, setProgressText, t]);
+  }, [libraryJumpDraft, libraryTotalPages, setProgressText, t]);
 
   const handleScanDemos = useCallback(async () => {
     setLibraryScanning(true);
@@ -431,6 +431,7 @@ export function useDemoLibraryController({
 
   const handleLoadDemoFromLibrary = useCallback(
     async (items, opts = {}) => {
+      if (workspaceVisit?.active === false) return null;
       const { resolvedByDemoId, skipLoadingOverlay = false, accountSteamId, preferredPlayer = null, analysisView = null } = opts;
       if (!skipLoadingOverlay) {
         setLibraryLoadingOverlay(true);
@@ -451,6 +452,7 @@ export function useDemoLibraryController({
           }),
         );
 
+        if (workspaceVisit?.active === false) return null;
         const handoff = prepareLibraryAnalysisHandoff(loaded, resolvedByDemoId, localSteamId);
         const firstLoaded = loaded[0];
         if (preferredPlayer && firstLoaded) {
@@ -501,6 +503,7 @@ export function useDemoLibraryController({
     [
       localSteamId,
       navigate,
+      workspaceVisit,
       setActivePlayerTabs,
       setCurrentMatchIndex,
       setFreezeToDeathRoundsByMatch,
@@ -519,7 +522,7 @@ export function useDemoLibraryController({
       ? requestedIds
       : Array.from(selectedLibraryDemoIds);
     const ids = [...new Set(sourceIds.filter((id) => id != null))];
-    if (!ids.length || loadingSelectedDemos.current) return;
+    if (!ids.length || loadingSelectedDemos.current || workspaceVisit?.active === false) return;
     loadingSelectedDemos.current = true;
     if (showLoadingOverlay) {
       setLibraryLoadingOverlay(true);
@@ -528,6 +531,7 @@ export function useDemoLibraryController({
     try {
       ids.sort((a, b) => Number(a) - Number(b));
       const { data } = await API.post("/demos/batch-summary", { ids });
+      if (workspaceVisit?.active === false) return;
       const failedItems = Array.isArray(data.failed) ? data.failed : [];
       if (!data.items?.length) {
         setBatchLoadError({
@@ -552,6 +556,7 @@ export function useDemoLibraryController({
       }
       return loaded;
     } catch (error) {
+      if (workspaceVisit?.active === false) return;
       const failed = error.response?.data?.detail?.failed;
       if (Array.isArray(failed) && failed.length) {
         setBatchLoadError({
@@ -574,6 +579,7 @@ export function useDemoLibraryController({
   }, [
     autoParseLoadedDemosRef,
     handleLoadDemoFromLibrary,
+    workspaceVisit,
     libraryAdvFilters.ownerSteamId,
     selectedLibraryDemoIds,
     setProgressText,
@@ -620,6 +626,7 @@ export function useDemoLibraryController({
     libraryLoading,
     libraryScanning,
     libraryLoadingOverlay,
+    setLibraryLoadingOverlay,
     libraryLoadingText,
     libraryPage,
     setLibraryPage,

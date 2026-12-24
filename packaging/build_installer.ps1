@@ -6,8 +6,8 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $version = (Get-Content "$root\backend\app\release_version.txt" -Raw).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+-atelier\.\d+$') { throw 'Invalid release version' }
-$numericVersion = $version.Replace('-atelier.','.')
+if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Use a three-part release version, e.g. 2.9.1' }
+$numericVersion = "$version.0"
 $dist = Join-Path $root 'dist'
 $buildId = [guid]::NewGuid().ToString('N')
 $work = Join-Path $dist "build-$buildId"

@@ -76,24 +76,24 @@ function MatchDateTime({ demo, className = "", onEdit }) {
   const { label, text, dateTime } = demoMatchDateTime({...demo, match_date:demo.match_date || demo.estimated_match_date});
   const libraryDate = formatLibraryAddedAt(demo.added_at);
   return (
-    <div className={"flex flex-wrap items-baseline gap-x-1 whitespace-nowrap tabular-nums " + className}>
+    <div className={"flex flex-wrap items-center gap-x-1 whitespace-nowrap leading-tight tabular-nums " + className}>
       <span>{t(label)}</span>
-      {onEdit && (
-        <button type="button" aria-label={t("match.editDate")} title={t("match.editDate")}
-          className="rounded p-0.5 hover:text-cs2-accent focus-visible:outline-none"
-          onClick={(event) => { event.stopPropagation(); onEdit(demo); }}>
-          <Pencil size={11} aria-hidden />
-        </button>
-      )}
       {dateTime && <time dateTime={dateTime}>{text}</time>}
       {label === "match.dateUnavailable" && libraryDate !== "—" && (
         <time className="opacity-75" dateTime={demo.added_at}>{t("match.libraryDate", { date: libraryDate })}</time>
+      )}
+      {onEdit && (
+        <button type="button" aria-label={t("match.editDate")} title={t("match.editDate")}
+          className="inline-flex shrink-0 items-center justify-center rounded px-0.5 hover:text-cs2-accent focus-visible:outline-none"
+          onClick={(event) => { event.stopPropagation(); onEdit(demo); }}>
+          <Pencil size={10} aria-hidden />
+        </button>
       )}
     </div>
   );
 }
 
-function MatchAccounts({ demo, accounts = [], onEdit }) {
+function MatchAccounts({ demo, accounts = [], onEdit, className = "" }) {
   const t = useT();
   if (!accounts.length) return null;
   const names = accounts.filter(({ steam_id }) => findLocalDemoPlayer(demo.players, steam_id))
@@ -102,13 +102,13 @@ function MatchAccounts({ demo, accounts = [], onEdit }) {
   const name = accounts.find(({ steam_id }) => steam_id === owner)?.name ?? owner;
   const label = owner ? t("library.accountOwnedBy", { name })
     : names.length ? t("library.accountMatch", { names: names.join(" · ") }) : t("library.accountNoMatch");
-  const classes = "inline-flex max-w-full items-center gap-1 rounded text-[10px] font-medium text-cs2-text-secondary";
+  const classes = `inline-flex w-fit max-w-full items-center gap-1 rounded text-[10px] font-medium leading-tight text-cs2-text-secondary ${className}`;
   if (!onEdit) return <span className={classes}>{label}</span>;
   return (
     <button type="button" aria-label={t("library.editOwner")} title={label}
       className={classes + " hover:text-cs2-accent focus-visible:outline-none"}
       onClick={(event) => { event.stopPropagation(); onEdit(demo); }}>
-      <span className="truncate">{label}</span><Pencil size={10} aria-hidden />
+      <span className="truncate">{label}</span><Pencil size={10} className="shrink-0" aria-hidden />
     </button>
   );
 }
@@ -277,7 +277,7 @@ export function MatchListRow({
       aria-busy={isLoading}
     >
       {isLoading ? (
-        <div className="absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-lg bg-cs2-bg-card/90 text-[11px] font-bold text-cs2-accent backdrop-blur-[1px]" onClick={(event) => event.stopPropagation()}>
+        <div className="delayed-feedback absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-lg bg-cs2-bg-card/90 text-[11px] font-bold text-cs2-accent backdrop-blur-[1px]" onClick={(event) => event.stopPropagation()}>
           <Loader2 className="h-4 w-4 animate-spin" />
           {t("app.libraryLoadingDemo")}
         </div>
@@ -311,7 +311,7 @@ export function MatchListRow({
             src={`/images/maps/${mapName}.webp`}
             alt={mapName}
             className="h-full w-full object-cover opacity-60"
-            onError={(e) => { e.target.src = "/images/maps/thumbnail_unknown.webp"; }}
+            onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = "/images/maps/thumbnail_unknown.webp"; }}
           />
           <span className="absolute text-[10px] font-black text-cs2-text-primary uppercase italic tracking-tighter drop-shadow-md">
             {mapName.replace('de_', '').replace('cs_', '').slice(0, 3)}
@@ -360,7 +360,7 @@ export function MatchListRow({
           <div className="flex flex-wrap justify-end gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-cs2-text-muted">
             {teamA.slice(0, 5).map((p, i) => (
               <span key={i} className={`flex max-w-full min-w-0 items-center gap-0.5 [overflow-wrap:anywhere] ${isHighlighted(p.name) ? "text-cs2-accent font-bold" : ""}`} title={p.name}>
-                {p.name}{isAnalyzedPlayer(p.name) && <Sparkles className="h-2 w-2 shrink-0 text-cs2-accent animate-pulse" />}
+                {p.name}{isAnalyzedPlayer(p.name) && <Sparkles className="h-2 w-2 shrink-0 text-cs2-accent" />}
               </span>
             ))}
           </div>
@@ -381,7 +381,7 @@ export function MatchListRow({
           <div className="flex flex-wrap justify-start gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-cs2-text-muted">
             {teamB.slice(0, 5).map((p, i) => (
               <span key={i} className={`flex max-w-full min-w-0 items-center gap-0.5 [overflow-wrap:anywhere] ${isHighlighted(p.name) ? "text-cs2-accent font-bold" : ""}`} title={p.name}>
-                {p.name}{isAnalyzedPlayer(p.name) && <Sparkles className="h-2 w-2 shrink-0 text-cs2-accent animate-pulse" />}
+                {p.name}{isAnalyzedPlayer(p.name) && <Sparkles className="h-2 w-2 shrink-0 text-cs2-accent" />}
               </span>
             ))}
           </div>
@@ -513,7 +513,7 @@ export default function MatchCard({
       aria-busy={isLoading}
     >
       {isLoading ? (
-        <div className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-cs2-bg-card/90 text-[11px] font-bold text-cs2-accent backdrop-blur-[1px]" onClick={(event) => event.stopPropagation()}>
+        <div className="delayed-feedback absolute inset-0 z-20 flex items-center justify-center gap-2 bg-cs2-bg-card/90 text-[11px] font-bold text-cs2-accent backdrop-blur-[1px]" onClick={(event) => event.stopPropagation()}>
           <Loader2 className="h-4 w-4 animate-spin" />
           {t("app.libraryLoadingDemo")}
         </div>
@@ -524,7 +524,7 @@ export default function MatchCard({
           src={mapThumbnail}
           alt={mapName}
           className="match-card__hero-image absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
-          onError={(e) => { e.target.src = "/images/maps/thumbnail_unknown.webp"; }}
+          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = "/images/maps/thumbnail_unknown.webp"; }}
         />
         <div className="match-card__hero-shade absolute inset-0" />
 
@@ -568,10 +568,10 @@ export default function MatchCard({
               {formatDuration(matchMeta.duration_mins)}
             </div>
           </div>
-          <MatchAccounts demo={demo} accounts={accounts} onEdit={onEditOwner} />
-          <MatchDateTime demo={demo} onEdit={onEditMatchDate} className="match-card__date relative text-[10px] font-semibold text-cs2-text-primary/85 drop-shadow-md" />
+          <MatchAccounts demo={demo} accounts={accounts} onEdit={onEditOwner} className="self-start" />
+          <MatchDateTime demo={demo} onEdit={onEditMatchDate} className="match-card__date relative self-start text-[10px] font-semibold text-cs2-text-primary/85 drop-shadow-md" />
 
-          <div className="match-card__actions absolute bottom-2.5 right-2 top-2.5 z-[2] flex items-center gap-1 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/85 p-1.5 opacity-0 shadow-md backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100" onClick={e => e.stopPropagation()}>
+          <div className="match-card__actions pointer-events-none absolute bottom-2.5 right-2 top-2.5 z-[2] flex items-center gap-1 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/95 p-1.5 opacity-0 shadow-md transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100" onClick={e => e.stopPropagation()}>
             <button aria-label={t("match.btnPlayCs2")} onClick={() => onPlay(demo.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-cs2-emerald-on-surface transition-colors hover:bg-cs2-emerald-surface" title={t("match.btnPlayCs2")}><CirclePlay className="h-[18px] w-[18px]" strokeWidth={1.8} /></button>
             <button aria-label={t("match.btnLocate")} onClick={() => onOpenFile(demo.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-cs2-cyan-on-surface transition-colors hover:bg-cs2-cyan-surface" title={t("match.btnLocate")}><FolderOpen className="h-[18px] w-[18px]" strokeWidth={1.8} /></button>
             <button aria-label={t("match.btnDelete")} onClick={() => onDelete(demo.id, demo.filename)} className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-cs2-red-on-surface transition-colors hover:bg-cs2-red-surface" title={t("match.btnDelete")}><Trash className="h-[18px] w-[18px]" strokeWidth={1.8} /></button>
@@ -587,7 +587,7 @@ export default function MatchCard({
             {teamA.length > 0 ? teamA.slice(0, 5).map((p, i) => (
               <span key={i} className={`relative flex min-w-0 items-start gap-0.5 text-[10px] leading-[13px] ${isHighlighted(p.name) ? 'font-bold text-cs2-accent underline underline-offset-2' : 'text-cs2-text-secondary'}`} title={p.name}>
                 <span className="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
-                {isAnalyzedPlayer(p.name) && <Sparkles className="mt-0.5 h-2 w-2 shrink-0 text-cs2-accent animate-pulse" />}
+                {isAnalyzedPlayer(p.name) && <Sparkles className="mt-0.5 h-2 w-2 shrink-0 text-cs2-accent" />}
               </span>
             )) : <span className="text-[10px] text-cs2-text-muted italic">No roster</span>}
           </div>
@@ -598,7 +598,7 @@ export default function MatchCard({
             {teamB.length > 0 ? teamB.slice(0, 5).map((p, i) => (
               <span key={i} className={`relative flex min-w-0 items-start gap-0.5 text-[10px] leading-[13px] ${isHighlighted(p.name) ? 'font-bold text-cs2-accent underline underline-offset-2' : 'text-cs2-text-secondary'}`} title={p.name}>
                 <span className="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
-                {isAnalyzedPlayer(p.name) && <Sparkles className="mt-0.5 h-2 w-2 shrink-0 text-cs2-accent animate-pulse" />}
+                {isAnalyzedPlayer(p.name) && <Sparkles className="mt-0.5 h-2 w-2 shrink-0 text-cs2-accent" />}
               </span>
             )) : <span className="text-[10px] text-cs2-text-muted italic">No roster</span>}
           </div>

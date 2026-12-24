@@ -139,9 +139,9 @@ async def lifespan(_: FastAPI):
 
         await asyncio.to_thread(cleanup_stale_export_artifacts, stale_lite_cut_outputs)
     cfg = load_config()
-    if os.getenv("CS2_INSIGHT_ATELIER") == "1":
+    if os.getenv("CS2_INSIGHT_ATELIER") == "1" and os.getenv("CS2_INSIGHT_FIRST_SETUP") == "1":
         from .env_utils import initialize_atelier_paths
-        await asyncio.to_thread(initialize_atelier_paths, cfg)
+        application_state.first_setup = await asyncio.to_thread(initialize_atelier_paths, cfg)
     removed_gsi_configs = cleanup_stale_gsi_configs(cfg.cs2_path)
     if removed_gsi_configs:
         logger.info("Removed %d stale CS2 Insight GSI config(s)", len(removed_gsi_configs))

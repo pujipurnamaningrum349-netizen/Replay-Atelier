@@ -11,12 +11,14 @@ import time
 import tempfile
 import uuid
 from collections import defaultdict
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 from fastapi import HTTPException, Request
 
 from . import replay_atelier as atelier
+from .recording_layout import profile_playback_size
 from .recording_background import watch_game_window, watch_process_audio
 from .api_errors import error_detail
 from .cs2_config_backup import is_restore_required, is_steam_running
@@ -36,6 +38,7 @@ from .map_material_vpk import (
     normalize_map_material_id,
 )
 from .pov_constants import normalize_pov_voice_mode
+from .pov_hud_manager import PovHudManager
 from .recording.executor.kill_markers import KillMarkerTimeline, enrich_markers_with_events
 from .recording.models import RecordingPlan, RecordingRequestDTO, RecordingSegment
 from .recording.normalizer import NormalizationError
@@ -295,14 +298,7 @@ def _summarize_recovery(reports: list[dict]) -> dict:
 
 
 def _playback_size(cfg):
-    warmup = cfg.default_record_warmup or {}
-    try:
-        width, height = (int(warmup[key]) for key in ("resolution_width", "resolution_height"))
-    except (KeyError, TypeError, ValueError):
-        return None
-    if 320 <= width <= 7680 and 240 <= height <= 4320:
-        return width, height
-    return None
+    return profile_playback_size(cfg.default_record_warmup)
 
 
 async def _wait_for_restore(session_id: str, recovery: dict, *, pov_enabled: bool = False) -> None:
@@ -342,7 +338,9 @@ async def _record_batch(
     if shutil.disk_usage(atelier.studio_data()).free <= DISK_RESERVE:
         raise RuntimeError("磁盘空间不足，请先释放空间再录制 HLAE。")
     run, token, endpoint = atelier.create_capture_run(folder, request)
-    config = {"id": identifier, "fps": fps, "clips": clips, "close_game": True, "stretch_4_3": stretch_4_3, "auto_stretch_4_3": not stretch_4_3}
+    playback_size = atelier.STRETCH_SOURCE_SIZE if stretch_4_3 else await asyncio.to_thread(_playback_size, cfg)
+    config = {"id": identifier, "fps": fps, "clips": clips, "close_game": True,
+              "playback_size": playback_size, "stretch_4_3": stretch_4_3, "auto_stretch_4_3": not stretch_4_3}
     config["show_fps"] = show_fps
     config["hide_chat"] = pov_options.hide_chat
     config.update(atelier.recording_display(cfg.default_record_warmup))
@@ -373,7 +371,7 @@ async def _record_batch(
     def launch_game(binary, stem):
         if abort.is_set():
             raise RuntimeError("aborted")
-        return atelier.start_hlae(hlae, binary, stem, stretch_4_3=stretch_4_3, playback_size=_playback_size(cfg), full_background=full_background)
+        return atelier.start_hlae(hlae, binary, stem, stretch_4_3=stretch_4_3, playback_size=playback_size, full_background=full_background)
 
     if abort.is_set():
         return {}
@@ -389,6 +387,7 @@ async def _record_batch(
             demo_playback_service.launch, demo, cfg, pov_options,
             configure_startup=configure,
             launch_process=launch_game,
+            launch_recovery=recovery,
         )
         session_id = session["session_id"]
         process_id = (demo_playback_service.exit_blocker() or {}).get("cs2_pid")
@@ -547,6 +546,34 @@ async def run_hlae_queue(
     takes: dict[int, list[tuple[Path, int]]] = defaultdict(list)
     recovery_reports: list[dict] = []
     for demo, group in batches.items():
+        if abort.is_set():
+            break
+        demo_options = pov_options
+        indices = {index for index, _, _ in group}
+        if pov_options.weather_effect_id != DEFAULT_WEATHER_EFFECT_ID and not (
+            recovery_reports and recovery_reports[-1].get("block_next")
+        ):
+            try:
+                fallback_map = await asyncio.to_thread(
+                    PovHudManager(cfg).incompatible_weather_map, demo, pov_options.weather_effect_id,
+                )
+            except (OSError, RuntimeError, ValueError, TypeError) as exc:
+                logger.warning("HLAE weather preflight failed: %s", exc)
+                for index in indices:
+                    results[index].update(error=f"天气效果检查失败：{exc}", error_code="HLAE_WEATHER_RESOURCE_FAILED")
+                continue
+            if fallback_map:
+                demo_options = replace(
+                    pov_options, weather_effect_id=DEFAULT_WEATHER_EFFECT_ID,
+                    enabled=(pov_options.recording_hud_enabled
+                             or pov_options.skybox_id != DEFAULT_SKYBOX_ID
+                             or pov_options.map_material_id != DEFAULT_MAP_MATERIAL_ID),
+                )
+                for index in indices:
+                    results[index]["weather_fallback_map"] = fallback_map
+                    results[index]["warnings"].append(f"{fallback_map} 地图版本与天气效果不兼容，本次使用原版天气。")
+        for index in indices:
+            results[index]["weather_effect_id"] = demo_options.weather_effect_id
         for start in range(0, len(group), MAX_TAKES_PER_SESSION):
             chunk = group[start:start + MAX_TAKES_PER_SESSION]
             if abort.is_set():
@@ -559,18 +586,24 @@ async def run_hlae_queue(
             seconds = sum((clip["end"] - clip["start"]) / plans[index].tick_rate for index, _, clip in chunk)
             recovery: dict = {}
             recovery_reports.append(recovery)
+            batch_error_code: str | None = None
             try:
                 from .demo_db import utc_now_iso
                 task_at = utc_now_iso()
                 for index, _, _ in chunk:
                     results[index].setdefault("recording_task_at", task_at)
                 encoded = await _record_batch(
-                    demo, [clip for _, _, clip in chunk], fps, seconds, cfg, pov_options, hlae, request, abort,
+                    demo, [clip for _, _, clip in chunk], fps, seconds, cfg, demo_options, hlae, request, abort,
                     stretch_4_3=stretch_4_3, recovery=recovery, show_fps=show_fps, full_background=full_background,
                 )
             except (OSError, RuntimeError, HTTPException) as exc:
-                logger.warning("HLAE recording session failed: %s", exc)
-                encoded = dict.fromkeys(range(1, len(chunk) + 1), str(exc.detail if isinstance(exc, HTTPException) else exc))
+                detail = str(exc.detail if isinstance(exc, HTTPException) else exc)
+                logger.warning("HLAE recording session failed: %s", detail)
+                if any(token in detail for token in ("天气效果", "雨滴粒子", "天气资源")):
+                    batch_error_code = "HLAE_WEATHER_RESOURCE_FAILED"
+                elif exc.__class__.__name__ == "PovHudError" or any(token in detail for token in ("天空盒", "地图材质", "VPK")):
+                    batch_error_code = "HLAE_SETUP_FAILED"
+                encoded = dict.fromkeys(range(1, len(chunk) + 1), detail)
             for number, (index, segment, clip) in enumerate(chunk, 1):
                 if abort.is_set() and encoded.get(number) in (None, "aborted"):
                     results[index].update(error="aborted", aborted=True)
@@ -579,6 +612,8 @@ async def run_hlae_queue(
                 if not isinstance(take, Path):
                     if take:
                         results[index]["error"] = take
+                        if batch_error_code:
+                            results[index]["error_code"] = batch_error_code
                     elif abort.is_set():
                         results[index]["error"] = "aborted"
                     else:
@@ -633,7 +668,6 @@ async def run_hlae_queue(
         result.update(
             success=True, output_path=str(destination), recording_engine="hlae",
             skybox_id=pov_options.skybox_id, map_material_id=pov_options.map_material_id,
-            weather_effect_id=pov_options.weather_effect_id,
             pov_hud_enabled=pov_options.pov_visuals_enabled,
             recording_started_at=0, recording_stopped_at=timeline.accumulated_sec,
             kill_markers=enrich_markers_with_events(timeline.markers, requests[index].events),

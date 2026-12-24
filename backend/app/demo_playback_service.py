@@ -360,14 +360,23 @@ class DemoPlaybackService:
             logger.info("Direct playback session %s cleaned up", session.session_id)
 
     @staticmethod
-    def _best_effort_restore(manager: Optional[PovHudManager], attempted: bool) -> None:
-        if not attempted or manager is None or is_cs2_running():
-            return
+    def _best_effort_restore(
+        manager: PovHudManager, attempted: bool, expected_sha: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        if not attempted:
+            return None
         try:
+            if is_cs2_running():
+                return {"verified": False}
             if manager.status().get("needs_restore"):
-                manager.restore()
+                return manager.restore()
+            if expected_sha:
+                return manager.verify_restoration(expected_sha)
+            # Preparation can fail before any VPK is installed.
+            return None
         except Exception as exc:  # noqa: BLE001
             logger.error("Could not roll back POV HUD after playback launch failure: %s", exc)
+            return {"verified": False, "error": str(exc)}
 
     def launch(
         self,
@@ -377,6 +386,7 @@ class DemoPlaybackService:
         *,
         configure_startup: Callable[[str], list[str]] | None = None,
         launch_process: Callable[[Path, str], Any] | None = None,
+        launch_recovery: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         options = pov_options or DemoPlaybackPovOptions()
         dem_path = Path(dem_path)
@@ -621,14 +631,21 @@ class DemoPlaybackService:
                         session.process.wait(timeout=10)
                     except Exception as stop_exc:  # noqa: BLE001
                         logger.error("Could not stop CS2 after playback monitor startup failure: %s", stop_exc)
-                if player_config_snapshot:
+                try:
                     player_restoration = self._restore_player_configs(player_config_snapshot)
-                    if not player_restoration.get("verified"):
-                        logger.error(
-                            "Could not restore player configs after playback launch failure: %s",
-                            player_restoration,
-                        )
-                self._best_effort_restore(pov_manager, pov_install_attempted)
+                except Exception as restore_exc:
+                    player_restoration = {"ok": False, "verified": False, "error": str(restore_exc)}
+                if not player_restoration.get("verified"):
+                    logger.error("Could not restore player configs after playback launch failure: %s", player_restoration)
+                vpk = self._best_effort_restore(pov_manager, pov_install_attempted, expected_gameinfo_sha256)
+                if launch_recovery is not None:
+                    launch_recovery.update(player_restoration)
+                    if vpk is not None:
+                        launch_recovery["vpk"] = vpk
+                    if (player_restoration.get("verified") is not True or player_restoration.get("failed")
+                            or player_restoration.get("ok") is False
+                            or (vpk is not None and vpk.get("verified") is not True)):
+                        launch_recovery["block_next"] = True
                 placeholder = session or DemoPlaybackSession(
                     session_id=session_id,
                     process=None,

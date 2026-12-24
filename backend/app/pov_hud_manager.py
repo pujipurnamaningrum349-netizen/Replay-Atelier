@@ -27,7 +27,9 @@ from .chroma_skybox_child import (
 from .chroma_main_map import (
     CHROMA_MAIN_MAP_MANIFEST_SCHEMA_VERSION,
     ChromaMainMapError,
+    MainMapVersionMismatch,
     build_chroma_main_map_vpk,
+    resolve_main_map_source,
 )
 from .cs2_config_backup import is_cs2_running
 from .demo_voice_hud import (
@@ -655,6 +657,29 @@ class PovHudManager:
 
     def get_weather_effect_assets_dir(self, effect_id: str) -> Path:
         return self.get_project_pov_dir() / "weather_effects" / effect_id
+
+    def incompatible_weather_map(self, demo: Path, effect_id: str) -> Optional[str]:
+        """Return the map if the weather has no supported build for it."""
+        weather = normalize_weather_effect_id(effect_id)
+        if weather == DEFAULT_WEATHER_EFFECT_ID:
+            return None
+        name = _detect_chroma_demo_map_name(demo)
+        if weather == SNOW_WEATHER_EFFECT_ID and name == TRAIN_SNOW_PROBE_MAP:
+            return None  # Train snow only overrides particles.
+        manifest = _read_json_manifest(
+            self.get_weather_effect_assets_dir(weather) / "manifest.json", label="天气效果目录",
+        )
+        maps = manifest.get("maps")
+        if (manifest.get("schema_version") == CHROMA_MAIN_MAP_MANIFEST_SCHEMA_VERSION
+                and isinstance(maps, dict) and maps and name not in maps):
+            logger.info("Skipping %s: no weather preset for %s", weather, name)
+            return name
+        try:
+            resolve_main_map_source(csgo_dir=self.get_csgo_dir(), manifest=manifest, map_name=name)
+        except MainMapVersionMismatch as exc:
+            logger.warning("Skipping %s for %s: %s", weather, name, exc)
+            return name
+        return None
 
     def get_reference_default_gameinfo_path(self) -> Path:
         return self.get_project_pov_dir() / "gameinfo.gi.default"

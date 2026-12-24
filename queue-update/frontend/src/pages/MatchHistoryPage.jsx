@@ -143,6 +143,7 @@ export default function MatchHistoryPage() {
           <button
             onClick={doFetch}
             disabled={loading}
+            aria-busy={loading}
             className="flex items-center gap-1.5 rounded-[7px] border border-cs2-border px-3 py-1.5 text-[13px] font-semibold text-cs2-text-secondary hover:text-cs2-text-primary disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -204,7 +205,7 @@ export default function MatchHistoryPage() {
       )}
 
       {/* Match list */}
-      {data && !loading && (
+      {data && (
         <>
           <MatchHistoryFilterBar
             filters={filters}

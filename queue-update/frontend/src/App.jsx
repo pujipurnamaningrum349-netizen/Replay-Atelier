@@ -1,4 +1,10 @@
-import { analysisContextFromRecord, resolveAnalysisPlayerKey, restoreEdits } from "./utils/recordAgain";
+import { isAtelierBuild } from "./utils/atelierBuild";
+import { analysisContextFromRecord, resolveAnalysisPlayerKey } from "./utils/recordAgain";
+import { useOpenRecordingEditor } from "./hooks/useOpenRecordingEditor";
+import { useVisitActive, useWorkspaceOverlays } from "./hooks/useWorkspaceOverlays";
+import { useAutomaticUpdates } from "./hooks/useAutomaticUpdates";
+import FirstSetupNotice from "./components/FirstSetupNotice";
+import { useMontageStore } from "./stores/montageStore";
 import { applyDemoAnalysisView } from "./features/demo-analysis/state/analysisSession";
 import { replayHolds } from "./utils/recordingPacing";
 import { lazy, Suspense, useLayoutEffect, useState, useCallback, useMemo, useEffect, useRef } from "react";
@@ -116,6 +122,8 @@ export default function App() {
   useStartupNavigation();
   const navigate = useNavigate();
   const location = useLocation();
+  const openRecordingEditor = useOpenRecordingEditor();
+  const workspaceVisit = useVisitActive(location.key);
   const navigationType = useNavigationType();
   useLayoutEffect(() => {
     useWorkspaceNavigationStore.getState().recordRouteVisit(location.pathname, location.search + location.hash, {
@@ -138,6 +146,10 @@ export default function App() {
   const t = useT();
   const locale = useLocaleStore((s) => s.locale);
   const [backendReady, setBackendReady] = useState(false);
+  const [firstSetup, setFirstSetup] = useState(null);
+  const closeFirstSetup = useCallback(() => setFirstSetup(null), []);
+  const [autoUpdatesEnabled, setAutoUpdatesEnabled] = useState(false);
+  const exportingMontage = useMontageStore(s => s.exporting);
   const announcements = useAppAnnouncements(backendReady);
   /** 后端就绪后的启动流程：先检查更新，再拉取首页配置检查 */
   const [startupInitDone, setStartupInitDone] = useState(false);
@@ -259,6 +271,7 @@ export default function App() {
     libraryLoading,
     libraryScanning,
     libraryLoadingOverlay,
+    setLibraryLoadingOverlay,
     libraryLoadingText,
     libraryPage,
     setLibraryPage,
@@ -303,6 +316,7 @@ export default function App() {
     selectAllLibraryDemos,
     clearLibrarySelection,
   } = useDemoLibraryController({
+    workspaceVisit,
     t,
     navigate,
     setProgressText,
@@ -390,6 +404,7 @@ export default function App() {
     clearRecordingResultsAndQueue,
     clearRecordingBlock,
   } = useRecordingSessionController({
+    workspaceVisit,
     t,
     setProgressText,
     setQueueDrawerOpen,
@@ -463,9 +478,10 @@ export default function App() {
   );
 
   const addAnalysisClipsToQueue = useCallback((items) => {
-    addToQueue(items);
-    if (openQueueAfterEnqueue) navigate("/queue");
-  }, [addToQueue, navigate, openQueueAfterEnqueue]);
+    const added = addToQueue(items, activeBatch);
+    if (added && openQueueAfterEnqueue) navigate("/queue");
+    return added;
+  }, [addToQueue, activeBatch, navigate, openQueueAfterEnqueue]);
 
   const openRecordingSourceInAnalysis = useCallback(async (source) => {
     const ctx = analysisContextFromRecord(source);
@@ -552,9 +568,9 @@ export default function App() {
 
   const currentDemoFilename = currentParsed?.demo_filename ?? currentUpload?.filename ?? "";
   const {
+    queuedItemsByUid,
     queuedClientClipUidsForCurrentDemo,
-    regularSelectableTotal,
-    selectedRegularCount,
+    selectableClipUids,
     canAddCurrentPlayerHighlights,
     canAddCurrentPlayerFails,
     handleToggleClip,
@@ -577,6 +593,7 @@ export default function App() {
     setProgressText,
     queue,
     addToQueue: addAnalysisClipsToQueue,
+    removeFromQueue,
     removeByClientClipUid,
     uploadedDemos,
     parsedMatches,
@@ -733,6 +750,10 @@ export default function App() {
           if (cancelled) return;
           useLocaleStore.getState().hydrate(data.locale);
           hydrateAccounts(data);
+          setAutoUpdatesEnabled(data.update_auto_check_on_startup !== false);
+          if (data.first_setup) {
+            setFirstSetup({ ...data.first_setup, watching: !!data.demo_watch_paths?.length });
+          }
           captureWrites.current.saved = data.recording_capture_defaults ?? null;
           setRecordingCaptureDefaults(captureWrites.current.saved);
           setOpenQueueAfterEnqueue(data.open_queue_after_enqueue === true);
@@ -807,6 +828,13 @@ export default function App() {
     await API.put("/config", { default_record_warmup: next });
     savedRecordWarmupDefaultsRef.current = next;
     setSavedRecordWarmupDefaults(next);
+  }, []);
+
+  const saveRecordingSkybox = useCallback(async (skyboxId) => {
+    const nextSkybox = normalizeRecordingSkyboxId(skyboxId);
+    await API.put("config", { recording_skybox: nextSkybox });
+    setRecordingSkybox(nextSkybox);
+    setCommonParamsRefreshKey((k) => k + 1);
   }, []);
 
   const saveRecordingMapAppearanceDefault = useCallback(async (mapMaterial, weatherEffect) => {
@@ -1315,6 +1343,21 @@ export default function App() {
     resume?.();
   }, [updateInfo?.status, updateInfo?.update_mode]);
 
+  const closeBatchError = () => setBatchLoadError({ open: false, failed: [], mode: "load" });
+  const backgroundRecording = () => setMinimized(true);
+  useWorkspaceOverlays(location.key, {
+    firstSetup: firstSetup && closeFirstSetup,
+    results: recordingResultModalOpen && closeRecordingResults,
+    progress: batchRecording && !minimized && backgroundRecording,
+    warmup: recordWarmupOpen && dismissWarmup,
+    blocked: recordingBlockedMessage && clearRecordingBlock,
+    batchError: batchLoadError.open && closeBatchError,
+    update: updateModalOpen && handleUpdateModalClose,
+    libraryLoading: libraryLoadingOverlay && (() => setLibraryLoadingOverlay(false)),
+    libraryDelete: libraryDeletePrompt && (() => setLibraryDeletePrompt(null)),
+    libraryRename: libraryRename && (() => setLibraryRename(null)),
+  });
+
   const handleUpdateConfirm = useCallback(() => {
     updateControllerRef.current?.confirm?.();
   }, []);
@@ -1331,6 +1374,13 @@ export default function App() {
     async (opts = { manual: false, awaitDismiss: false }) => {
       const manual = Boolean(opts.manual);
       const awaitDismiss = Boolean(opts.awaitDismiss);
+      if (["downloading", "downloaded"].includes(updateInfo?.status)) {
+        if (manual) {
+          updateModalDismissedRef.current = false;
+          setUpdateModalOpen(true);
+        }
+        return;
+      }
 
       if (!(await shouldCheckAppUpdates())) {
         if (manual) {
@@ -1403,6 +1453,12 @@ export default function App() {
         }));
 
         const isManual = Boolean(updateCheckOptsRef.current.manual);
+        // Late responses may update the sidebar badge. Keep a dismissed
+        // optional check out of the workspace the user has moved to.
+        if (updateModalDismissedRef.current && incomingMode !== "force" &&
+            ["checking", "not-available", "error", "available", "downloading", "downloaded"].includes(status)) {
+          return;
+        }
 
         if (status === "checking") {
           if (isManual) {
@@ -1413,8 +1469,9 @@ export default function App() {
         }
 
         if (status === "available" || status === "downloading" || status === "downloaded") {
-          if (updateModalDismissedRef.current && status === "downloading") return;
           if (status === "available") void markUpdateChecked();
+          if (status === "available" && !isManual && incomingMode !== "force" &&
+              (isBatchRecordingActive || useMontageStore.getState().exporting)) return;
           setUpdateModalManual(isManual);
           setUpdateModalOpen(true);
           return;
@@ -1463,7 +1520,7 @@ export default function App() {
             resume?.();
           }
         }
-      });
+      }, () => !isBatchRecordingActive && !useMontageStore.getState().exporting);
       updateControllerRef.current = controller;
 
       setUpdateInfo({
@@ -1483,7 +1540,7 @@ export default function App() {
       controller.start();
       if (dismissWait) await dismissWait;
     },
-    [t, waitForUpdateModalDismiss, markUpdateChecked],
+    [t, waitForUpdateModalDismiss, markUpdateChecked, updateInfo?.status],
   );
 
   const openUpdateModal = useCallback(() => {
@@ -1504,31 +1561,23 @@ export default function App() {
     };
   }, []);
 
+  useAutomaticUpdates({
+    enabled: backendReady && startupInitDone && autoUpdatesEnabled,
+    busy: !!firstSetup || batchRecording || exportingMontage || recordingResultModalOpen ||
+      recordWarmupOpen || !!recordingBlockedMessage || updateModalOpen,
+    status: updateInfo?.status,
+    check: fetchUpdateInfo,
+  });
+
   useEffect(() => {
     if (!backendReady || startupInitStartedRef.current) return;
     startupInitStartedRef.current = true;
 
     let cancelled = false;
-    const desktopReady = typeof __APP_VERSION__ === "string" && __APP_VERSION__.includes("-atelier.");
+    const desktopReady = isAtelierBuild();
     if (desktopReady || !desktopBridge) setStartupInitDone(true);
     const runStartupInit = async () => {
       try {
-        if (await shouldCheckAppUpdates()) {
-          let autoCheck = true;
-          try {
-            const { data: cfg } = await API.get("/config");
-            if (cfg && cfg.update_auto_check_on_startup === false) {
-              autoCheck = false;
-            }
-          } catch {
-            autoCheck = true;
-          }
-          if (!cancelled && autoCheck) {
-            setStartupInitPhase("update");
-            void fetchUpdateInfo({ manual: false, awaitDismiss: false });
-          }
-        }
-
         if (desktopBridge && !desktopReady) {
           setStartupInitPhase("config");
           try {
@@ -1550,7 +1599,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [backendReady, fetchUpdateInfo]);
+  }, [backendReady]);
 
   const hasDemos = uploadedDemos && uploadedDemos.length > 0;
   const currentFilename = currentUpload?.filename ?? "";
@@ -1597,6 +1646,7 @@ export default function App() {
     setDemoWatchScanDepth,
     handleSaveConfig,
     updateInfo,
+    setAutoUpdatesEnabled,
     openUpdateModal,
     fetchUpdateInfo,
     startupInitDone,
@@ -1620,7 +1670,10 @@ export default function App() {
     batchRecording,
     activeBatch, recordingEngine,
     showProgress: () => setMinimized(false),
-    lastResults: !batchRecording && recordingResults?.length ? () => setRecordingResultModalOpen(true) : null,
+    lastResults: !batchRecording && recordingResults?.length ? () => {
+      setNotice(null);
+      setRecordingResultModalOpen(true);
+    } : null,
     recordingAbortRequested,
     savedRecordWarmupDefaults,
     saveQueueWarmup, saveReplayHold,
@@ -1634,6 +1687,7 @@ export default function App() {
     recordInjectConsoleLines,
     experimentalPovEnabled,
     recordingSkybox, setRecordingSkybox,
+    saveRecordingSkybox,
     recordingMapMaterial, setRecordingMapMaterial,
     recordingWeatherEffect, setRecordingWeatherEffect,
     savedMapAppearanceDefaults,
@@ -1670,6 +1724,7 @@ export default function App() {
     handleRemoveTimelineRoundFromQueue,
     selectedClientClipUids,
     handleToggleClip,
+    queuedItemsByUid,
     queuedClientClipUidsForCurrentDemo,
     parsedPlayerNames,
     currentActivePlayer,
@@ -1683,8 +1738,7 @@ export default function App() {
     roundMontageMaxRounds,
     freezeToDeathDraft,
     setFreezeToDeathDraft,
-    selectedRegularCount,
-    regularSelectableTotal,
+    selectableClipUids,
     handleSelectAll,
     handleDeselectAll,
     handleAddSelectedToQueue,
@@ -1786,7 +1840,7 @@ export default function App() {
             }} />}
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {libraryLoadingOverlay && (
-            <div className="absolute inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-[1px]">
+            <div className="delayed-feedback absolute inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-[1px]">
               <div className="mx-4 flex max-w-md flex-col items-center gap-3 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card px-6 py-5 text-center shadow-2xl">
                 <Cs2LoadingAnimation />
                 <DemoLoadingCopy detail={libraryLoadingText} aiEnabled={aiMode} compact />
@@ -1795,18 +1849,19 @@ export default function App() {
           )}
           <main id="app-workspace" className="flex min-w-0 flex-1 flex-col overflow-hidden relative">
             <WorkspaceBounds />
+            {firstSetup && startupInitDone && <FirstSetupNotice setup={firstSetup} onClose={closeFirstSetup} />}
             {!isStandalonePreview && <StartupLoadingOverlay phase={!backendReady ? "backend" : !startupInitDone ? startupInitPhase || "update" : null} />}
 
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <RenderBoundary route={location.pathname} recording={batchRecording}>
-              <Suspense fallback={<div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm text-cs2-text-secondary"><Cs2LoadingAnimation />{t("app.loadingPage")}</div>}>
+              <Suspense fallback={<div role="status" className="delayed-feedback flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm text-cs2-text-secondary"><Cs2LoadingAnimation />{t("app.loadingPage")}</div>}>
               <Routes>
                 <Route path="/" element={<GuidePage />} />
                 <Route path="/library" element={<DemoLibraryPage />} />
                 <Route path="/analysis" element={<DemoAnalysisPage />} />
                 <Route path="/cosmetics-workshop" element={workshopInstalled == null ? null : workshopInstalled ? <CosmeticsWorkshopPage /> : <Navigate to="/settings?tab=general" replace />} />
                 <Route path="/demo-analysis-preview" element={<Navigate to="/analysis" replace />} />
-                <Route path="/queue" element={<RecordingQueuePage />} />
+                <Route path="/queue" element={<RecordingQueuePage key={location.state?.editRecording ? location.key : "queue"} />} />
                 <Route path="/montage" element={<MontageWorkbenchPage />} />
                 <Route path="/generated-media" element={<GeneratedMediaPage />} />
                 <Route path="/lite-cut" element={<LiteCutEditorPage />} />
@@ -1859,7 +1914,7 @@ export default function App() {
 
         <RecordingProgressModal
           open={batchRecording && !minimized}
-          onBackground={() => setMinimized(true)}
+          onBackground={backgroundRecording}
           engine={recordingEngine}
           statusText={progressText}
           queueLength={activeBatch.length}
@@ -1889,17 +1944,13 @@ export default function App() {
           open={batchLoadError.open}
           failed={batchLoadError.failed}
           mode={batchLoadError.mode}
-          onClose={() => setBatchLoadError({ open: false, failed: [], mode: "load" })}
+          onClose={closeBatchError}
         />
 
         <RecordingResultModal
           open={recordingResultModalOpen}
           onClose={closeRecordingResults}
-          onRecordAgain={items=>{
-            restoreEdits(items);
-            closeRecordingResults();
-            navigate("/queue");
-          }}
+          onRecordAgain={openRecordingEditor}
           onViewGeneratedMedia={() => {
             closeRecordingResults();
             navigate("/generated-media");
@@ -1917,6 +1968,7 @@ export default function App() {
 
         <UpdateCheckModal
           open={updateModalOpen}
+          busy={batchRecording || exportingMontage}
           info={updateInfo}
           title={updateModalManual ? t("app.checkUpdate") : t("app.updateFound")}
           onClose={handleUpdateModalClose}

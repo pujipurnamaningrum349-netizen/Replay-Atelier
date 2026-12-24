@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 from demoparser2 import DemoParser
 
 from .atelier_weather_resources import train_snow_materials
+from .chroma_main_map import MainMapVersionMismatch, resolve_main_map_source
 from .chroma_skybox_child import ChromaSkyboxChildError
 from .demo_playback_service import DemoPlaybackPovOptions
 from .skybox_vpk import normalize_skybox_map_name
@@ -52,13 +52,10 @@ def weather_profile(demo: Path, cs2: Path, assets_root: Path, preset: str):
         entry = data["maps"].get(map_name)
         if not entry or entry.get("status") != "validated":
             raise ValueError(f"{map_name} 暂无可用的雨天资源。")
-        identity = entry["main_source"]
-        original = csgo / identity["source_package_relative_path"]
-        if not original.is_file() or original.stat().st_size != identity["source_package_size"]:
-            raise ValueError(f"{map_name} 的本机地图和已验证的雨天资源版本不同。")
-        with original.open("rb") as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != identity["source_package_sha256"]:
-                raise ValueError(f"{map_name} 的地图校验值已变化，不能应用旧天气资源。")
+        try:
+            resolve_main_map_source(csgo_dir=csgo, manifest=data, map_name=map_name)
+        except MainMapVersionMismatch as exc:
+            raise ValueError(f"{map_name} 的本机地图与已验证的雨天资源版本不匹配（地图可能已更新）。") from exc
     return (
         {"map": map_name, "preset": preset, "weather": weather, "skybox": skybox,
          "lightning": lightning, "covered_surfaces": covered_surfaces},

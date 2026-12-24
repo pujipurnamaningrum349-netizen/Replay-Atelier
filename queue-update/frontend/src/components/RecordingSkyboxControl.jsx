@@ -79,7 +79,7 @@ export default function RecordingSkyboxControl({
   );
 }
 
-function groupOptions(resources, ids) {
+export function groupSkyboxOptions(resources, ids) {
   const items = Array.isArray(resources) ? resources : [];
   const builtins = sortBuiltinRecordingSkyboxes(items.filter(item => item?.source === "builtin" && item.available));
   const available = builtins.length ? builtins : RECORDING_SKYBOX_OPTIONS.slice(1).map(option => ({ id: option.value }));
@@ -89,6 +89,8 @@ function groupOptions(resources, ids) {
   const { solidColor, standard } = partitionBuiltinRecordingSkyboxes(available.filter(item => !ids.includes(item.id)));
   return { options, starred, solidColor, standard, custom: custom.filter(item => !ids.includes(item.id)) };
 }
+
+const groupOptions = groupSkyboxOptions;
 
 export function SkyboxPicker({ value, resources, rainSelected, onChange, disabled, ariaLabel }) {
   const t = useT();

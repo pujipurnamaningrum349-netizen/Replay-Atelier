@@ -9,6 +9,7 @@ import QueueAddButton from "../../../../components/QueueAddButton";
  *   headshots?: number,
  *   extraTags: string[],
  *   roundQueued: boolean,
+ *   roundUid?: string,
  *   killsOnly: unknown[],
  *   deathsOnly: unknown[],
  *   onAddRound?: () => void,
@@ -24,6 +25,7 @@ export default function RoundSummaryPanel({
   headshots = 0,
   extraTags = [],
   roundQueued,
+  roundUid,
   killsOnly,
   deathsOnly,
   onAddRound,
@@ -82,8 +84,8 @@ export default function RoundSummaryPanel({
         <QueueAddButton
           className="w-full"
           queued={roundQueued}
+          clipUid={roundUid}
           label={t("analysis.btnAddRound")}
-          queuedLabel={t("analysis.btnRoundQueued")}
           onAdd={onAddRound}
           onRemove={onRemoveRound}
         />

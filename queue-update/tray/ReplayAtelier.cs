@@ -20,8 +20,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("众神之父赐予我视野")]
 [assembly: System.Reflection.AssemblyProduct("众神之父赐予我视野")]
-[assembly: System.Reflection.AssemblyVersion("2.8.5.41")]
-[assembly: System.Reflection.AssemblyFileVersion("2.8.5.41")]
+[assembly: System.Reflection.AssemblyVersion("2.9.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.9.4.0")]
 
 internal sealed class SchoolSplash : Panel
 {
@@ -72,7 +72,16 @@ internal sealed class StartupTimeline : Control
 {
     private static readonly float[] ClipWidths = { 0.19F, 0.12F, 0.27F, 0.16F, 0.26F };
     private static readonly float[] Markers = { 0.10F, 0.30F, 0.43F, 0.56F, 0.71F, 0.92F };
-    private static readonly Color Amber = Color.FromArgb(255, 169, 65);
+    private static readonly Color DarkAmber = Color.FromArgb(255, 169, 65);
+    private static readonly Color LightAmber = Color.FromArgb(182, 86, 0);
+    private static readonly Color DarkIdle = Color.FromArgb(51, 48, 43);
+    private static readonly Color LightIdle = Color.FromArgb(220, 224, 230);
+    private bool darkTheme;
+    internal bool DarkTheme
+    {
+        get { return darkTheme; }
+        set { if (darkTheme != value) { darkTheme = value; Invalidate(); } }
+    }
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 32 };
     private readonly Stopwatch elapsed = new Stopwatch();
 
@@ -114,15 +123,15 @@ internal sealed class StartupTimeline : Control
         bool highContrast = SystemInformation.HighContrast;
         float progress = highContrast ? 0.36F : (elapsed.ElapsedMilliseconds % cycleMs) / cycleMs;
         float playhead = left + width * progress;
-        var accent = highContrast ? SystemColors.Highlight : Amber;
-        var idle = highContrast ? SystemColors.GrayText : Color.FromArgb(51, 48, 43);
+        var accent = highContrast ? SystemColors.Highlight : (darkTheme ? DarkAmber : LightAmber);
+        var idle = highContrast ? SystemColors.GrayText : (darkTheme ? DarkIdle : LightIdle);
 
         using (var ticks = new Pen(idle))
         using (var idleFill = new SolidBrush(idle))
         using (var lit = new SolidBrush(accent))
-        using (var clipGlow = new SolidBrush(Color.FromArgb(72, accent)))
+        using (var clipGlow = new SolidBrush(Color.FromArgb(darkTheme ? 72 : 48, accent)))
         using (var playheadPen = new Pen(accent, 1.6F))
-        using (var halo = new Pen(Color.FromArgb(40, accent), 6F))
+        using (var halo = new Pen(Color.FromArgb(darkTheme ? 40 : 28, accent), 6F))
         {
             for (int i = 0; i <= 40; i++)
             {
@@ -182,9 +191,16 @@ internal sealed partial class AtelierWindow : Form
 
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string Data = Path.Combine(Root, "local-data");
+    private static readonly string ThemeFile = Path.Combine(Data, "desktop-theme.txt");
     private static readonly Uri Home = new Uri("http://127.0.0.1:19872/library");
-    private static readonly Color Background = Color.FromArgb(22, 24, 27);
-    private static readonly Color Foreground = Color.FromArgb(244, 241, 235);
+    private static readonly Color DarkBackground = Color.FromArgb(22, 24, 27);
+    private static readonly Color LightBackground = Color.FromArgb(245, 245, 247);
+    private static readonly Color DarkCaption = Color.FromArgb(25, 25, 24);
+    private static readonly Color LightCaption = Color.FromArgb(247, 248, 250);
+    private static readonly Color DarkForeground = Color.FromArgb(244, 241, 235);
+    private static readonly Color LightForeground = Color.FromArgb(22, 24, 29);
+    private static readonly Color Background = DarkBackground;
+    private static readonly Color Foreground = DarkForeground;
     private static readonly HttpClient Local = new HttpClient(new HttpClientHandler {
         UseProxy = false,
         AllowAutoRedirect = false
@@ -192,11 +208,17 @@ internal sealed partial class AtelierWindow : Form
 
     private readonly string instance = Guid.NewGuid().ToString("N");
     private readonly StringBuilder launchOutput = new StringBuilder();
+    private readonly Label eyebrow = new Label();
+    private readonly Label heading = new Label();
+    private readonly Label subtitle = new Label();
     private readonly Label message = new Label();
     private readonly Button retry = new Button();
     private readonly SchoolSplash splash = new SchoolSplash();
+    private readonly TableLayoutPanel splashLayout = new TableLayoutPanel();
+    private readonly FlowLayoutPanel splashActions = new FlowLayoutPanel();
     private readonly StartupTimeline timeline = new StartupTimeline();
     private readonly WebView2 browser = new WebView2();
+    private bool? persistedDark;
     private Process launcher;
     private bool starting;
     private bool closing;
@@ -212,6 +234,11 @@ internal sealed partial class AtelierWindow : Form
 
     private AtelierWindow()
     {
+        bool initialDark = ReadStoredTheme();
+        desktopDark = initialDark;
+        dialogSurface = initialDark ? DarkCaption : LightCaption;
+        dialogText = initialDark ? DarkForeground : LightForeground;
+
         Text = "育苗小学 · " + WindowName;
         lightCaptionIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         darkCaptionIcon = lightCaptionIcon;
@@ -220,7 +247,7 @@ internal sealed partial class AtelierWindow : Form
         } catch (IOException) {
         } catch (ArgumentException) {
         }
-        Icon = darkCaptionIcon;
+        Icon = initialDark ? darkCaptionIcon : lightCaptionIcon;
         Disposed += delegate {
             if (darkCaptionIcon != lightCaptionIcon) darkCaptionIcon.Dispose();
             if (lightCaptionIcon != null) lightCaptionIcon.Dispose();
@@ -228,41 +255,48 @@ internal sealed partial class AtelierWindow : Form
         Size = new Size(1350, 920);
         MinimumSize = new Size(770, 560);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Background;
-        ForeColor = Foreground;
         Font = new Font("Microsoft YaHei UI", 10F);
 
         browser.Dock = DockStyle.Fill;
-        browser.DefaultBackgroundColor = Background;
         Controls.Add(browser);
 
         splash.Dock = DockStyle.Fill;
-        splash.BackColor = Background;
-        var layout = new TableLayoutPanel { ColumnCount = 1, RowCount = 3, Dock = DockStyle.Right };
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        var actions = new FlowLayoutPanel {
-            FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true,
-            Anchor = AnchorStyles.None, Padding = new Padding(20), BackColor = Background,
-        };
-        var heading = new Label {
-            Text = "育苗小学", AutoSize = true,
-            Font = new Font(Font.FontFamily, 32F, FontStyle.Bold),
-            Margin = new Padding(0, 0, 0, 15), Anchor = AnchorStyles.None,
-        };
+        splashLayout.ColumnCount = 1;
+        splashLayout.RowCount = 3;
+        splashLayout.Dock = DockStyle.Right;
+        splashLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        splashLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        splashLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        splashActions.FlowDirection = FlowDirection.TopDown;
+        splashActions.WrapContents = false;
+        splashActions.AutoSize = true;
+        splashActions.Anchor = AnchorStyles.None;
+        splashActions.Padding = new Padding(20);
+        eyebrow.Text = "回 放 工 坊     /     REPLAY ATELIER";
+        eyebrow.AutoSize = true;
+        eyebrow.Font = new Font(Font.FontFamily, 10F, FontStyle.Bold);
+        eyebrow.Anchor = AnchorStyles.None;
+        eyebrow.Margin = new Padding(0, 0, 0, 14);
+        heading.Text = "育苗小学";
+        heading.AutoSize = true;
+        heading.Font = new Font(Font.FontFamily, 32F, FontStyle.Bold);
+        heading.Margin = new Padding(0, 0, 0, 15);
+        heading.Anchor = AnchorStyles.None;
+        subtitle.Text = WindowName;
+        subtitle.AutoSize = true;
+        subtitle.Anchor = AnchorStyles.None;
+        subtitle.Margin = new Padding(0, 0, 0, 20);
         timeline.Margin = new Padding(0, 0, 0, 10);
         timeline.Anchor = AnchorStyles.None;
         message.Text = "正在打开回放工坊…";
         message.AutoSize = true;
         message.Anchor = AnchorStyles.None;
-        message.ForeColor = Color.FromArgb(179, 174, 164);
         message.MaximumSize = new Size(620, 0);
         retry.Text = "重试";
         retry.AutoSize = true;
         retry.Visible = false;
         retry.Margin = new Padding(0, 16, 0, 0);
-        retry.ForeColor = Background;
+        retry.ForeColor = LightForeground;
         retry.Click += async delegate {
             if (rendererStopped) {
                 try {
@@ -275,28 +309,22 @@ internal sealed partial class AtelierWindow : Form
             }
             await StartAtelier();
         };
-        actions.Controls.Add(new Label {
-            Text = "回 放 工 坊     /     REPLAY ATELIER", AutoSize = true,
-            ForeColor = Color.FromArgb(255, 178, 72), Font = new Font(Font.FontFamily, 10F, FontStyle.Bold),
-            Anchor = AnchorStyles.None, Margin = new Padding(0, 0, 0, 14)
-        });
-        actions.Controls.Add(heading);
-        actions.Controls.Add(new Label {
-            Text = WindowName, AutoSize = true, ForeColor = Color.FromArgb(220, 219, 215),
-            Anchor = AnchorStyles.None, Margin = new Padding(0, 0, 0, 20)
-        });
-        actions.Controls.Add(timeline);
-        actions.Controls.Add(message);
-        actions.Controls.Add(retry);
-        layout.Controls.Add(actions, 0, 1);
-        splash.Controls.Add(layout);
+        splashActions.Controls.Add(eyebrow);
+        splashActions.Controls.Add(heading);
+        splashActions.Controls.Add(subtitle);
+        splashActions.Controls.Add(timeline);
+        splashActions.Controls.Add(message);
+        splashActions.Controls.Add(retry);
+        splashLayout.Controls.Add(splashActions, 0, 1);
+        splash.Controls.Add(splashLayout);
         splash.SizeChanged += delegate {
-            layout.Width = Math.Max(1, splash.Width - splash.ArtWidth);
-            int width = Math.Max(120, Math.Min(424, layout.Width - actions.Padding.Horizontal - 36));
+            splashLayout.Width = Math.Max(1, splash.Width - splash.ArtWidth);
+            int width = Math.Max(120, Math.Min(424, splashLayout.Width - splashActions.Padding.Horizontal - 36));
             timeline.Size = new Size(width, width * 91 / 424);
             message.MaximumSize = new Size(width, 0);
         };
         Controls.Add(splash);
+        ApplyShellTheme(initialDark);
         Shown += async delegate { await StartAtelier(); };
         InitializeDesktopClose();
         FormClosing += CloseAtelier;
@@ -477,10 +505,64 @@ internal sealed partial class AtelierWindow : Form
         browser.CoreWebView2.WebMessageReceived += ApplyBrowserTheme;
     }
 
+    private bool ReadStoredTheme()
+    {
+        try {
+            if (File.Exists(ThemeFile)) {
+                string stored = File.ReadAllText(ThemeFile).Trim();
+                if (String.Equals(stored, "dark", StringComparison.OrdinalIgnoreCase)) {
+                    persistedDark = true;
+                    return true;
+                }
+                if (String.Equals(stored, "light", StringComparison.OrdinalIgnoreCase)) {
+                    persistedDark = false;
+                    return false;
+                }
+            }
+        } catch (IOException) { }
+          catch (UnauthorizedAccessException) { }
+        // Match the frontend's first-launch theme (themeStore.js / index.html).
+        persistedDark = null;
+        return false;
+    }
+
+    private void SaveStoredTheme(bool dark)
+    {
+        if (persistedDark == dark && File.Exists(ThemeFile)) return;
+        string temp = ThemeFile + "." + instance + ".tmp";
+        try {
+            Directory.CreateDirectory(Data);
+            File.WriteAllText(temp, dark ? "dark" : "light", new UTF8Encoding(false));
+            if (File.Exists(ThemeFile)) File.Replace(temp, ThemeFile, null);
+            else File.Move(temp, ThemeFile);
+            persistedDark = dark;
+        } catch (IOException) { }
+          catch (UnauthorizedAccessException) { }
+    }
+
+    private void ApplyShellTheme(bool dark)
+    {
+        Color page = dark ? DarkBackground : LightBackground;
+        Color fg = dark ? DarkForeground : LightForeground;
+        BackColor = page;
+        ForeColor = fg;
+        browser.DefaultBackgroundColor = page;
+        splash.BackColor = page;
+        splashLayout.BackColor = page;
+        splashActions.BackColor = page;
+        eyebrow.ForeColor = dark ? Color.FromArgb(255, 178, 72) : Color.FromArgb(182, 86, 0);
+        heading.ForeColor = fg;
+        subtitle.ForeColor = dark ? Color.FromArgb(220, 219, 215) : Color.FromArgb(65, 69, 78);
+        message.ForeColor = dark ? Color.FromArgb(179, 174, 164) : Color.FromArgb(95, 100, 112);
+        timeline.BackColor = page;
+        timeline.DarkTheme = dark;
+        splash.Invalidate(true);
+    }
+
     protected override void OnHandleCreated(EventArgs args)
     {
         base.OnHandleCreated(args);
-        UpdateCaptionTheme(true, Color.FromArgb(25, 25, 24), Foreground);
+        UpdateCaptionTheme(desktopDark, dialogSurface, dialogText);
     }
 
     private void ApplyBrowserTheme(object sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -496,6 +578,10 @@ internal sealed partial class AtelierWindow : Form
 
         if (message.StartsWith("atelier-window|", StringComparison.Ordinal)) {
             HandleWindowCommand(message.Substring("atelier-window|".Length));
+            return;
+        }
+        if (message.StartsWith("atelier-shortcuts|", StringComparison.Ordinal)) {
+            HandleShortcuts(message.Substring("atelier-shortcuts|".Length));
             return;
         }
         if (message.StartsWith("atelier-update|install|", StringComparison.Ordinal)) {
@@ -517,8 +603,9 @@ internal sealed partial class AtelierWindow : Form
             return;
 
         bool dark = parts[1] == "dark";
-        Color caption = ReadColor(parts[2], dark ? Color.FromArgb(25, 25, 24) : Color.FromArgb(247, 248, 250));
-        Color foreground = ReadColor(parts[3], dark ? Foreground : Color.FromArgb(22, 24, 29));
+        Color caption = ReadColor(parts[2], dark ? DarkCaption : LightCaption);
+        Color foreground = ReadColor(parts[3], dark ? DarkForeground : LightForeground);
+        SaveStoredTheme(dark);
         UpdateCaptionTheme(dark, caption, foreground);
     }
 
@@ -536,6 +623,7 @@ internal sealed partial class AtelierWindow : Form
         desktopDark = dark;
         dialogSurface = caption;
         dialogText = foreground;
+        ApplyShellTheme(dark);
         UpdateTrayButton();
         if (!IsHandleCreated || SystemInformation.HighContrast)
             return;

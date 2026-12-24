@@ -8,6 +8,7 @@ import {
 import { getPlayerClipScope } from "../../utils/playerClipScope";
 import { recordingQueueItemMeta } from "./queueItemMeta";
 import { queueItemClientUid } from "../../utils/recordingBatch";
+import { queueSourceKey } from "../../utils/queueIdentity";
 import { buildTimelineEventClipData, buildTimelineRoundClipData } from "../../utils/timelineQueue";
 
 /**
@@ -22,6 +23,7 @@ export function useClipQueueActions({
   setProgressText,
   queue,
   addToQueue,
+  removeFromQueue,
   removeByClientClipUid,
   uploadedDemos,
   parsedMatches,
@@ -38,21 +40,30 @@ export function useClipQueueActions({
   currentDemoFilename,
 }) {
   const posthumousChoices = usePosthumousChoices((s) => s.choices);
-  const queuedClientClipUidsForCurrentDemo = useMemo(() => {
-    if (!currentDemoFilename) return new Set();
-    const uids = new Set();
+  const queuedItemsByUid = useMemo(() => {
+    const aliases = new Map();
+    if (!currentDemoFilename || !queue.length) return aliases;
+    const meta = recordingQueueItemMeta(uploadedDemos?.[currentMatchIndex], currentParsed, currentActivePlayer);
+    const pathKey = path => path.replace(/\\/g, "/").toLowerCase();
+    const bySource = new Map();
     for (const item of queue) {
       if (item.demoFilename !== currentDemoFilename) continue;
-      uids.add(queueItemClientUid(item));
-      if (item.sourceClientClipUid) uids.add(item.sourceClientClipUid);
+      if (meta.demoPath && item.demoPath && pathKey(item.demoPath) !== pathKey(meta.demoPath)) continue;
+      if (meta.targetSteamId && item.targetSteamId && String(item.targetSteamId) !== meta.targetSteamId) continue;
+      const uid = queueItemClientUid(item);
+      aliases.set(uid, item);
+      if (item.sourceClientClipUid) aliases.set(item.sourceClientClipUid, item);
+      const key = queueSourceKey(item);
+      if (key) bySource.set(key, item);
     }
-    return uids;
-  }, [currentDemoFilename, queue]);
-
-  const queuedClientClipUidsGlobal = useMemo(
-    () => new Set(queue.map((item) => queueItemClientUid(item))),
-    [queue],
-  );
+    for (const clip of clips) {
+      if (!clip.client_clip_uid || aliases.has(clip.client_clip_uid)) continue;
+      const key = queueSourceKey({ ...meta, clipData: withPosthumousChoice(clip, posthumousChoices) });
+      if (bySource.has(key)) aliases.set(clip.client_clip_uid, bySource.get(key));
+    }
+    return aliases;
+  }, [currentDemoFilename, currentMatchIndex, currentParsed, currentActivePlayer, uploadedDemos, queue, clips, posthumousChoices]);
+  const queuedClientClipUidsForCurrentDemo = useMemo(() => new Set(queuedItemsByUid.keys()), [queuedItemsByUid]);
 
   useEffect(() => {
     setSelectedClientClipUids((previous) => {
@@ -69,31 +80,17 @@ export function useClipQueueActions({
   }, [clips, posthumousChoices, queuedClientClipUidsForCurrentDemo, setSelectedClientClipUids]);
 
   const roundMontageCanEnqueue = (freezeToDeathDraft?.picked ?? []).length > 0;
-  const regularSelectableTotal = useMemo(
-    () => clips.filter((clip) => {
-      if (clip.category === "meme_death" || !clip.client_clip_uid || !canQueuePosthumous(clip, posthumousChoices)) return false;
-      if (queuedClientClipUidsForCurrentDemo.has(clip.client_clip_uid)) return false;
-      if (isFreezeToDeathCompilation(clip) && !roundMontageCanEnqueue) return false;
-      return true;
-    }).length,
-    [posthumousChoices, clips, queuedClientClipUidsForCurrentDemo, roundMontageCanEnqueue],
-  );
-  const selectedRegularCount = useMemo(
-    () => clips.filter((clip) => {
-      if (clip.category === "meme_death" || !clip.client_clip_uid || !canQueuePosthumous(clip, posthumousChoices)) return false;
-      if (!selectedClientClipUids.has(clip.client_clip_uid)) return false;
-      if (queuedClientClipUidsForCurrentDemo.has(clip.client_clip_uid)) return false;
-      if (isFreezeToDeathCompilation(clip) && !roundMontageCanEnqueue) return false;
-      return true;
-    }).length,
-    [
-      clips,
-      posthumousChoices,
-      queuedClientClipUidsForCurrentDemo,
-      roundMontageCanEnqueue,
-      selectedClientClipUids,
-    ],
-  );
+  const selectableClipUids = useMemo(() => new Set(clips.filter(clip =>
+    clip.category !== "meme_death" && clip.category !== "compilation" && clip.client_clip_uid
+    && canQueuePosthumous(clip, posthumousChoices)
+    && !queuedClientClipUidsForCurrentDemo.has(clip.client_clip_uid)
+  ).map(clip => clip.client_clip_uid)), [clips, posthumousChoices, queuedClientClipUidsForCurrentDemo]);
+
+  const enqueue = useCallback(items => {
+    const added = addToQueue(items) ?? (Array.isArray(items) ? items.length : 1);
+    if (!added) setProgressText(t("app.enqueueTimelineAlreadyIn"), { autoDismissMs: 2000 });
+    return added;
+  }, [addToQueue, setProgressText, t]);
 
   const currentPlayerClipScope = useMemo(
     () => getPlayerClipScope(
@@ -139,20 +136,9 @@ export function useClipQueueActions({
     setSelectedClientClipUids,
   ]);
 
-  const handleSelectAll = useCallback(() => {
-    setSelectedClientClipUids((previous) => {
-      const next = new Set(previous);
-      clips
-        .filter((clip) => {
-          if (clip.category === "meme_death" || !clip.client_clip_uid || !canQueuePosthumous(clip, posthumousChoices)) return false;
-          if (queuedClientClipUidsForCurrentDemo.has(clip.client_clip_uid)) return false;
-          if (isFreezeToDeathCompilation(clip) && !roundMontageCanEnqueue) return false;
-          return true;
-        })
-        .forEach((clip) => next.add(clip.client_clip_uid));
-      return next;
-    });
-  }, [posthumousChoices, clips, queuedClientClipUidsForCurrentDemo, roundMontageCanEnqueue, setSelectedClientClipUids]);
+  const handleSelectAll = useCallback((visible = clips) => {
+    setSelectedClientClipUids(new Set(visible.map(c => c.client_clip_uid).filter(uid => selectableClipUids.has(uid))));
+  }, [clips, selectableClipUids, setSelectedClientClipUids]);
 
   const handleDeselectAll = useCallback(() => {
     setSelectedClientClipUids(new Set());
@@ -188,10 +174,11 @@ export function useClipQueueActions({
     return { error: null, queueItems };
   }, [posthumousChoices, currentMatchIndex, freezeToDeathDraft, queueItemMetaForIndex]);
 
-  const handleAddSelectedToQueue = useCallback(() => {
+  const handleAddSelectedToQueue = useCallback((visible = clips) => {
     if (!currentParsed || selectedClientClipUids.size === 0) return;
-    const candidates = clips.filter(
-      (clip) => clip.client_clip_uid && selectedClientClipUids.has(clip.client_clip_uid),
+    const candidates = visible.filter(
+      (clip) => clip.client_clip_uid && selectedClientClipUids.has(clip.client_clip_uid)
+        && !queuedClientClipUidsForCurrentDemo.has(clip.client_clip_uid),
     );
     const { error, queueItems } = buildClipQueueItems(candidates);
     if (error) {
@@ -199,16 +186,18 @@ export function useClipQueueActions({
       return;
     }
     if (!queueItems.length) return;
-    addToQueue(queueItems);
+    const added = enqueue(queueItems);
     setSelectedClientClipUids(new Set());
-    const skippedCount = candidates.length - queueItems.length;
+    if (!added) return;
+    const skippedCount = candidates.length - added;
     const skippedHint = skippedCount > 0 ? t("app.enqueueSkippedHint", { n: skippedCount }) : "";
-    setProgressText(t("app.enqueueAdded", { n: queueItems.length }) + skippedHint, {
+    setProgressText(t("app.enqueueAdded", { n: added }) + skippedHint, {
       autoDismissMs: 2000,
       queueLink: true,
     });
   }, [
-    addToQueue,
+    enqueue,
+    queuedClientClipUidsForCurrentDemo,
     buildClipQueueItems,
     clips,
     posthumousChoices,
@@ -230,19 +219,20 @@ export function useClipQueueActions({
       return;
     }
     if (!queueItems.length) return;
-    addToQueue(queueItems);
+    const added = enqueue(queueItems);
     setSelectedClientClipUids((previous) => {
       if (!previous.has(clientClipUid)) return previous;
       const next = new Set(previous);
       next.delete(clientClipUid);
       return next;
     });
-    setProgressText(t("app.enqueueAdded", { n: queueItems.length }), {
+    if (!added) return;
+    setProgressText(t("app.enqueueAdded", { n: added }), {
       autoDismissMs: 2000,
       queueLink: true,
     });
   }, [
-    addToQueue,
+    enqueue,
     buildClipQueueItems,
     clips,
     posthumousChoices,
@@ -266,13 +256,14 @@ export function useClipQueueActions({
       setProgressText(t("app.enqueuePlayerHighlightsEmpty", { player: currentActivePlayer }));
       return;
     }
-    addToQueue(queueItems);
+    const added = enqueue(queueItems);
+    if (!added) return;
     setProgressText(t("app.enqueuePlayerHighlightsDone", {
       player: currentActivePlayer,
-      n: queueItems.length,
+      n: added,
     }), { autoDismissMs: 2000, queueLink: true });
   }, [
-    addToQueue,
+    enqueue,
     currentActivePlayer,
     currentMatchIndex,
     currentParsed,
@@ -296,13 +287,14 @@ export function useClipQueueActions({
       setProgressText(t("app.enqueuePlayerFailsEmpty", { player: currentActivePlayer }));
       return;
     }
-    addToQueue(queueItems);
+    const added = enqueue(queueItems);
+    if (!added) return;
     setProgressText(t("app.enqueuePlayerFailsDone", {
       player: currentActivePlayer,
-      n: queueItems.length,
+      n: added,
     }), { autoDismissMs: 2000, queueLink: true });
   }, [
-    addToQueue,
+    enqueue,
     currentActivePlayer,
     currentMatchIndex,
     currentParsed,
@@ -314,22 +306,22 @@ export function useClipQueueActions({
   ]);
 
   const addQueueItem = useCallback((clipData, meta) => {
-    addToQueue({
+    return enqueue({
       ...meta,
       clipId: clipData.clip_id,
       clientClipUid: clipData.client_clip_uid,
       clipData,
     });
-  }, [addToQueue]);
+  }, [enqueue]);
 
-  const isAlreadyQueued = useCallback((clipData, meta) => queuedClientClipUidsGlobal.has(
+  const isAlreadyQueued = useCallback((clipData, meta) => queuedItemsByUid.has(
     queueItemClientUid({
       clientClipUid: clipData.client_clip_uid,
       clipData,
       demoFilename: meta.demoFilename,
       clipId: clipData.clip_id,
     }),
-  ), [queuedClientClipUidsGlobal]);
+  ), [queuedItemsByUid]);
 
   const handleAddTimelineEventToQueue = useCallback((event, roundRow) => {
     const hasWindow = (event?.suggested_clip && typeof event.suggested_clip === "object")
@@ -349,7 +341,7 @@ export function useClipQueueActions({
       return;
     }
     clipData.posthumous_mode = posthumousMode(event, posthumousChoices);
-    addQueueItem(clipData, meta);
+    if (!addQueueItem(clipData, meta)) return;
     setProgressText(t("app.enqueueTimelineDone"), { autoDismissMs: 2000, queueLink: true });
   }, [
     addQueueItem,
@@ -387,7 +379,7 @@ export function useClipQueueActions({
       setProgressText(t("app.enqueueRoundAlreadyIn"), { autoDismissMs: 2000 });
       return;
     }
-    addQueueItem(clipData, meta);
+    if (!addQueueItem(clipData, meta)) return;
     setProgressText(t(range?.label ? "app.enqueueTimelineDone" : "app.enqueueRoundDone"), { autoDismissMs: 2000, queueLink: true });
   }, [
     addQueueItem,
@@ -429,13 +421,14 @@ export function useClipQueueActions({
       setProgressText(t("app.enqueueTimelineBatchAllIn"), { autoDismissMs: 2000 });
       return;
     }
-    addToQueue(queueItems);
-    setProgressText(t("app.enqueueTimelineBatchDone", { n: queueItems.length }), {
+    const added = enqueue(queueItems);
+    if (!added) return;
+    setProgressText(t("app.enqueueTimelineBatchDone", { n: added }), {
       autoDismissMs: 2000,
       queueLink: true,
     });
   }, [
-    addToQueue,
+    enqueue,
     currentMatchIndex,
     currentParsed,
     isAlreadyQueued,
@@ -454,7 +447,7 @@ export function useClipQueueActions({
       setProgressText(t("app.enqueueTimelineAlreadyIn"), { autoDismissMs: 2000 });
       return;
     }
-    addQueueItem(clipData, meta);
+    if (!addQueueItem(clipData, meta)) return;
     setProgressText(t("app.enqueueWeaponKillsDone"), { autoDismissMs: 2000, queueLink: true });
   }, [
     addQueueItem,
@@ -468,8 +461,10 @@ export function useClipQueueActions({
   ]);
 
   const handleDequeueClip = useCallback((clientClipUid) => {
-    removeByClientClipUid(clientClipUid);
-  }, [removeByClientClipUid]);
+    const item = queuedItemsByUid.get(clientClipUid);
+    if (item?.id && removeFromQueue) removeFromQueue(item.id);
+    else if (item) removeByClientClipUid(queueItemClientUid(item));
+  }, [removeFromQueue, removeByClientClipUid, queuedItemsByUid]);
 
   const handleRemoveTimelineEventFromQueue = useCallback((event, roundRow) => {
     if (!currentParsed) return;
@@ -482,14 +477,14 @@ export function useClipQueueActions({
       t,
       locale,
     });
-    removeByClientClipUid(clipData.client_clip_uid);
+    handleDequeueClip(clipData.client_clip_uid);
   }, [
     currentMatchIndex,
     currentParsed,
     locale,
     matchMeta,
     queueItemMetaForIndex,
-    removeByClientClipUid,
+    handleDequeueClip,
     t,
   ]);
 
@@ -505,13 +500,13 @@ export function useClipQueueActions({
       targetSteamId: meta.targetSteamId,
       t,
     });
-    removeByClientClipUid(clipData.client_clip_uid);
-  }, [currentMatchIndex, currentParsed, matchMeta, queueItemMetaForIndex, removeByClientClipUid, t]);
+    handleDequeueClip(clipData.client_clip_uid);
+  }, [currentMatchIndex, currentParsed, matchMeta, queueItemMetaForIndex, handleDequeueClip, t]);
 
   return {
+    queuedItemsByUid,
     queuedClientClipUidsForCurrentDemo,
-    regularSelectableTotal,
-    selectedRegularCount,
+    selectableClipUids,
     canAddCurrentPlayerHighlights,
     canAddCurrentPlayerFails,
     handleToggleClip,

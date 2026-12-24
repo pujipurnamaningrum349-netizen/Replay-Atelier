@@ -104,6 +104,18 @@
   box-shadow: inset 3px 0 0 var(--cs2-accent);
 }
 
+/* Only the six header triggers, excluding the dialog and popover controls. */
+.analysis-header-actions > :is(button, a),
+.analysis-header-actions > div > button {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .app-sidebar__resize-handle::after {
   position: absolute;
   inset-block: 0;

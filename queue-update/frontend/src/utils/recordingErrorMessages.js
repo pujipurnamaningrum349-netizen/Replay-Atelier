@@ -23,6 +23,15 @@ export function recordingErrorMessage(result, t) {
   }[code];
   if (isHlae && hlaeErrorKey) return t(hlaeErrorKey);
   const raw = String(result?.error || "").trim();
+  if (isHlae && raw && (
+    code === "HLAE_WEATHER_RESOURCE_FAILED" ||
+    code === "HLAE_SETUP_FAILED" ||
+    raw.includes("天气效果运行 VPK 生成失败") ||
+    raw.includes("雨滴粒子 VPK 生成失败") ||
+    raw.includes("回放工坊天气资源生成失败")
+  )) {
+    return raw;
+  }
   const normalized = raw.toLowerCase();
   const segment = firstSegmentFailure(result);
   const segmentStatus = String(segment?.status || "").trim().toLowerCase();

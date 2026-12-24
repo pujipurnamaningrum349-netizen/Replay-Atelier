@@ -708,14 +708,16 @@ class DemoWatcher:
 
     async def _poll_downloads(self) -> None:
         # Covers missed events, moved directories and downloads while the app was closed.
+        startup = True
         while True:
             try:
-                await self.scan_recent_downloads()
+                await self.scan_recent_downloads(startup=startup)
+                startup = False
             except Exception:
                 logger.exception("Could not reconcile watched Demo downloads")
             await asyncio.sleep(5)
 
-    async def scan_recent_downloads(self) -> None:
+    async def scan_recent_downloads(self, *, startup: bool = False) -> None:
         def snapshot():
             files = {}
             for root in self._normalized_paths():
@@ -730,17 +732,23 @@ class DemoWatcher:
         files = await asyncio.to_thread(snapshot)
         known = {}
         for path, sig in sorted(files.items(), key=lambda entry: entry[1][1], reverse=True):
+            # A completed archive can outlive an interrupted extraction. Check
+            # the output on the first pass only, not on every polling cycle.
+            archive = path.suffix.lower() == ".zip"
+            missing_output = archive and path.with_suffix(".dem") not in files
+            if startup and missing_output:
+                self._seen.pop(path, None)
             if path in self._live_tasks or self._seen.get(path) == sig:
                 continue
             # Seed from previous versions without hashing every archived match.
             if path not in self._seen and self._demo_db is not None:
-                if path.suffix.lower() == ".zip":
-                    if await self._demo_db.zip_unchanged_since_extract(str(path), sig[1], sig[0]):
+                if archive:
+                    if not missing_output and await self._demo_db.zip_unchanged_since_extract(str(path), sig[1], sig[0]):
                         known[path] = sig
                         continue
                 else:
                     row = await self._demo_db.get_demo_by_path(str(path))
-                    if row and row["status"] != "pending" and row["file_size"] == sig[0]:
+                    if row and row["status"] not in {"pending", "error"} and row["file_size"] == sig[0]:
                         known[path] = sig
                         continue
             self.schedule_live_file(path)

@@ -80,6 +80,7 @@ export default function CompilationPacks({
               ) : (
                 <QueueAddButton
                   queued={queued}
+                  clipUid={uid}
                   disabled={disabled}
                   onAdd={uid ? () => onAdd?.(uid) : undefined}
                   onRemove={uid && onRemove ? () => onRemove(uid) : undefined}

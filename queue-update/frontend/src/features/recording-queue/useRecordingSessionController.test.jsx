@@ -4,6 +4,7 @@ import API from "../../api/api";
 import { useRecordingQueue } from "../../stores/recordingQueueStore";
 import { useRecordingPreferences } from "../../stores/recordingPreferences";
 import { useRecordingSessionController } from "./useRecordingSessionController.js";
+import { useVisitActive } from "../../hooks/useWorkspaceOverlays.js";
 
 vi.mock("../../api/api", () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("../../utils/recordingBatch", () => ({
@@ -23,6 +24,22 @@ describe("recording queue result persistence", () => {
     API.post.mockImplementation(async (url) => ({
       data: url === "/obs/config-check" ? { connected: true } : [],
     }));
+  });
+
+  it("does not reopen warmup after leaving the queue while OBS is connecting", async () => {
+    let finish;
+    API.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const options = { queue: [{ id: "A" }], t: key => key, setProgressText: vi.fn(), setQueueDrawerOpen: vi.fn() };
+    const { result, rerender } = renderHook(visit => useRecordingSessionController({
+      ...options, workspaceVisit: useVisitActive(visit),
+    }), { initialProps: "queue" });
+    let checking;
+    await act(async () => { checking = result.current.openBatchWarmup({ engine: "obs" }); });
+    rerender("settings");
+    rerender("queue");
+    await act(async () => { finish({ data: { connected: true } }); await checking; });
+    expect(result.current.recordWarmupOpen).toBe(false);
+    expect(API.post).toHaveBeenCalledTimes(1);
   });
 
   it.each(["continue", "failed", "paused", "recovery", "missing", "network"])("handles waiting clips during %s", async scenario => {
@@ -51,6 +68,30 @@ describe("recording queue result persistence", () => {
     expect(useRecordingQueue.getState().queue.map(q=>q.id)).toEqual(scenario==="continue"?[]:retry?["A","B"]:["B"]);
     expect(result.current.notice.outcome).toBe(["paused","continue"].includes(scenario)?"success":"failure");
     expect(result.current.batchRecording).toBe(false);
+  });
+
+  it("does not put succeeded items back when another result is unmatched and marks returned failures", async () => {
+    const queue = [{ id: "A" }, { id: "B" }];
+    useRecordingQueue.setState({ queue });
+    const options = {
+      t: (key) => key, setProgressText: vi.fn(), setQueueDrawerOpen: vi.fn(),
+      queue, clearQueue: vi.fn(), obsConfig: {},
+      uploadedDemos: [], parsedMatches: [], demoLibraryItems: [],
+    };
+    const { result } = renderHook(() => useRecordingSessionController(options));
+    API.post.mockResolvedValueOnce({
+      data: [
+        { request_id: "A", success: true },
+        { request_id: "B", success: false, error: "failed" },
+        { request_id: "unknown", success: false, error: "extra failure" },
+      ],
+    });
+    await act(async () => {
+      await result.current.handleWarmupConfirm({}, { engine: "hlae", fps: 120 });
+    });
+    const remaining = useRecordingQueue.getState().queue;
+    expect(remaining.map((q) => q.id)).toEqual(["B"]);
+    expect(remaining[0].returnedFromFailure).toBe(true);
   });
 
   it("keeps the queue when recording completed but library registration failed", async () => {

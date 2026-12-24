@@ -2,10 +2,8 @@ import { useMemo, useState } from "react";
 import KillfeedEventRow from "./KillfeedEventRow";
 import TimelineNode from "./TimelineNode";
 import RoundSummaryPanel from "./RoundSummaryPanel";
-import { queueItemClientUid } from "../../../../utils/recordingBatch";
-import { buildTimelineEventClipData, buildTimelineRoundClipData } from "../../../../utils/timelineQueue";
+import { timelineEventUid, buildTimelineRoundClipData } from "../../../../utils/timelineQueue";
 import { useT } from "../../../../i18n/useT.js";
-import { useLocaleStore } from "../../../../i18n/localeStore.js";
 
 /**
  * @param {{
@@ -24,7 +22,6 @@ import { useLocaleStore } from "../../../../i18n/localeStore.js";
 export default function RoundTimelineItem({
   roundRow,
   focusedPlayer,
-  mapName = "",
   demoFilename = "",
   demoPath = "",
   targetSteamId = "",
@@ -36,7 +33,6 @@ export default function RoundTimelineItem({
   onRemoveRound,
 }) {
   const t = useT();
-  const locale = useLocaleStore((s) => s.locale);
   const rn = Number(roundRow?.round_number ?? roundRow?.round);
   const events = Array.isArray(roundRow?.events) ? roundRow.events : [];
   const sum = roundRow?.summary || {};
@@ -59,39 +55,12 @@ export default function RoundTimelineItem({
   );
   const [hovered, setHovered] = useState(false);
 
-  const isQueued = (ev) => {
-    if (!queuedUids || !ev) return false;
-    const cd = buildTimelineEventClipData({
-      event: ev,
-      mapName,
-      targetPlayer: focusedPlayer,
-      round: rn,
-      t,
-      locale,
-    });
-    return queuedUids.has(
-      queueItemClientUid({
-        clientClipUid: cd.client_clip_uid,
-        clipData: cd,
-        demoFilename,
-        clipId: cd.clip_id,
-      }),
-    );
-  };
+  const isQueued = (ev) => queuedUids?.has(timelineEventUid(ev));
 
   const roundUid = buildTimelineRoundClipData({
     roundRow, demoFilename, demoPath, targetSteamId, targetPlayer: focusedPlayer,
   }).client_clip_uid;
-  const roundQueued =
-    queuedUids &&
-    queuedUids.has(
-      queueItemClientUid({
-        clientClipUid: roundUid,
-        clipData: { client_clip_uid: roundUid, clip_id: roundUid },
-        demoFilename,
-        clipId: roundUid,
-      }),
-    );
+  const roundQueued = queuedUids?.has(roundUid);
 
   let outcomeLabel = t("analysis.roundNeutral");
   if (res === "win") outcomeLabel = t("analysis.roundWin");
@@ -140,6 +109,7 @@ export default function RoundTimelineItem({
                 event={ev}
                 focusedPlayer={focusedPlayer}
                 queued={isQueued(ev)}
+                clipUid={timelineEventUid(ev)}
                 variant="timeline"
                 onRowClick={
                   ev?.can_record && onAddEvent && String(ev?.type || "") !== "assist_only"
@@ -165,6 +135,7 @@ export default function RoundTimelineItem({
           headshots={ths}
           extraTags={[]}
           roundQueued={Boolean(roundQueued)}
+          roundUid={roundUid}
           killsOnly={killsOnly}
           deathsOnly={deathsOnly}
           onAddRound={onAddRound && !roundQueued ? () => onAddRound(roundRow) : undefined}

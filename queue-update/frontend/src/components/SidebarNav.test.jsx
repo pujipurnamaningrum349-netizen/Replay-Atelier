@@ -88,6 +88,19 @@ describe("SidebarNav", () => {
     expect(hrefs(workflow())).toContain("/library");
   });
 
+  test("allows the whole menu row to be moved when arranging", () => {
+    renderSidebar();
+    const row = path => document.querySelector('[data-sidebar-item="' + path + '"]');
+    expect(row("/queue").draggable).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /^整理菜单$|^Arrange menu$/ }));
+    expect(row("/queue").draggable).toBe(true);
+    const dataTransfer = { setData: vi.fn() };
+    fireEvent.dragStart(row("/queue"), { dataTransfer });
+    fireEvent.dragOver(row("/library"), { dataTransfer });
+    fireEvent.drop(row("/library"), { dataTransfer });
+    expect(row("/queue").nextElementSibling).toBe(row("/library"));
+  });
+
   test("checks manually and reopens an available update", () => {
     const shell = { fetchUpdateInfo: vi.fn(), openUpdateModal: vi.fn() };
     const view = renderSidebar({ shell });

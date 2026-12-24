@@ -64,7 +64,7 @@
 ## Bundled / optional Windows runtime pieces
 
 - **CPython Windows runtime** (installer and portable zip): sourced from the Astral `python-build-standalone` project (`install_only` tarball), Python Software Foundation license. See `packaging/windows/python-runtime.json` for the pinned URL.
-- **FFmpeg** is supplied separately by the user. FFmpeg is a trademark of the FFmpeg project.
+- **FFmpeg & ffprobe** are bundled in `media/bin/` in the Replay Atelier Windows installer (from BtbN 9.0.2 builds; license at `media/LICENSE.txt`). FFmpeg is a trademark of the FFmpeg project.
 
 ## External FrameMeld runtime
 

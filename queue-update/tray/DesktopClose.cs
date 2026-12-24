@@ -74,14 +74,74 @@ internal sealed partial class AtelierWindow
             case "minimize": WindowState = FormWindowState.Minimized; break;
             case "maximize": WindowState = IsZoomed(Handle) ? FormWindowState.Normal : FormWindowState.Maximized; SyncWindowState(); break;
             case "close": BeginInvoke(new Action(Close)); break;
+            case "drag":
             case "resize-top":
-                if (!IsZoomed(Handle) && (Control.MouseButtons & MouseButtons.Left) != 0) {
+                // Enter the Windows move/resize loop after WebMessageReceived returns.
+                BeginInvoke(new Action(delegate {
+                    const int WM_NCLBUTTONDOWN = 0xA1, HTCAPTION = 2, HTTOP = 12;
+                    if (IsDisposed || !integratedCaption || (Control.MouseButtons & MouseButtons.Left) == 0) return;
+                    if (command == "resize-top" && IsZoomed(Handle)) return;
                     var p = Cursor.Position;
                     ReleaseCapture();
-                    SendFrameMessage(Handle, 0xA1, new IntPtr(12), new IntPtr((p.X & 65535) | (p.Y << 16)));
-                }
+                    SendFrameMessage(Handle, WM_NCLBUTTONDOWN, new IntPtr(command == "drag" ? HTCAPTION : HTTOP),
+                        new IntPtr((p.X & 65535) | (p.Y << 16)));
+                }));
                 break;
         }
+    }
+
+    // Only operate on the current user's shortcuts that point to this installation.
+    private static bool AppShortcut(string path, string action) {
+        if (!File.Exists(path) && action != "create") return false;
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+        dynamic link = null;
+        try {
+            link = shell.CreateShortcut(path);
+            if (File.Exists(path)) {
+                bool ours = String.Equals((string)link.TargetPath, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)
+                    && String.IsNullOrEmpty((string)link.Arguments);
+                if (!ours && action != "read") throw new IOException("Shortcut name already in use.");
+                if (action == "remove") { File.Delete(path); return false; }
+                return ours;
+            }
+            link.TargetPath = Application.ExecutablePath;
+            link.WorkingDirectory = Root;
+            link.IconLocation = Application.ExecutablePath + ",0";
+            link.Description = "回放工坊 (Replay Atelier)";
+            link.Save();
+            return File.Exists(path);
+        } finally {
+            if (link != null) Marshal.FinalReleaseComObject((object)link);
+            Marshal.FinalReleaseComObject((object)shell);
+        }
+    }
+
+    private static string ShortcutStatus(string command, string programs, string startup) {
+        if (String.IsNullOrEmpty(programs) || String.IsNullOrEmpty(startup)) throw new IOException("Missing shell folder");
+        string start = Path.Combine(programs, "回放工坊.lnk");
+        string installed = Path.Combine(programs, "回放工坊 (Replay Atelier)", "回放工坊 (Replay Atelier).lnk");
+        if (!File.Exists(start) && AppShortcut(installed, "read")) start = installed;
+        string auto = Path.Combine(startup, "Replay-Atelier.lnk");
+        bool enabled = AppShortcut(auto, command == "enable" ? "create" : command == "disable" ? "remove" : "read");
+        bool menu = AppShortcut(start, command == "menu" || command == "pin" ? "create" : "read");
+        if (command == "pin" && menu) {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                Arguments = "/select,\"" + start + "\"", UseShellExecute = false
+            });
+        }
+        return (enabled ? "1" : "0") + "|" + (menu ? "1" : "0");
+    }
+
+    private void HandleShortcuts(string command) {
+        if (closing || IsDisposed || !Enabled) return;
+        if (command != "get" && command != "enable" && command != "disable" && command != "menu" && command != "pin") return;
+        string result;
+        try {
+            result = ShortcutStatus(command, Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.Startup));
+        } catch (Exception) { result = "error"; }
+        browser.CoreWebView2.PostWebMessageAsString("atelier-shortcuts|" + command + "|" + result);
     }
 
     [StructLayout(LayoutKind.Sequential)]

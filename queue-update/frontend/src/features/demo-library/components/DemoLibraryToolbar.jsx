@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { useGlass } from "../../../utils/useGlass";
-import { X, RefreshCw, Database, FilePlus2, FolderOpen, LayoutGrid, List, Loader2, ScanSearch } from "lucide-react";
+import { X, RefreshCw, Database, FilePlus2, FolderOpen, LayoutGrid, List, ScanSearch } from "lucide-react";
 import { useT } from "../../../i18n/useT.js";
 import DemoBatchActionBar from "./DemoBatchActionBar.jsx";
 
@@ -28,6 +29,14 @@ export default function DemoLibraryToolbar({
     newDownload && t("library.newDownload"),
   ].filter(Boolean).join(" · ");
   const refreshLabel = t("library.refreshCurrent");
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshBusy = refreshing || libraryLoading || libraryScanning;
+  async function refresh() {
+    if (refreshBusy) return;
+    setRefreshing(true);
+    try { await onRefresh(); }
+    finally { setRefreshing(false); }
+  }
   const viewBtn = (mode, Icon) => (
     <button
       type="button"
@@ -47,10 +56,10 @@ export default function DemoLibraryToolbar({
           <span className="rounded-md bg-cs2-bg-input px-2 py-0.5 text-xs font-medium tabular-nums text-cs2-text-secondary">{libraryTotal ?? "—"}</span>
         </h1>
         {onRefresh && <>
-          <button type="button" onClick={onRefresh} disabled={libraryLoading || libraryScanning}
+          <button type="button" onClick={refresh} aria-disabled={!!refreshBusy} aria-busy={refreshing}
             aria-label={refreshLabel} title={[notice, refreshLabel].filter(Boolean).join(" · ")}
-            className="relative grid size-7 shrink-0 place-items-center rounded-md border border-cs2-border bg-cs2-bg-input text-cs2-text-secondary transition-colors hover:border-cs2-accent/50 hover:text-cs2-accent disabled:opacity-60">
-            <RefreshCw size={14} aria-hidden className={libraryLoading ? "motion-safe:animate-spin" : ""} />
+            className="relative grid size-7 shrink-0 place-items-center rounded-md border border-cs2-border bg-cs2-bg-input text-cs2-text-secondary transition-colors hover:border-cs2-accent/50 hover:text-cs2-accent">
+            <RefreshCw size={14} aria-hidden className="library-refresh-icon" />
             {notice && <span aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-cs2-accent" />}
           </button>
           <span role="status" aria-live="polite" aria-atomic="true" title={notice || undefined}
@@ -78,11 +87,13 @@ export default function DemoLibraryToolbar({
         <button
           type="button"
           disabled={libraryLoading || libraryScanning}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-cs2-accent/40 bg-cs2-accent-soft px-2.5 text-[12px] font-semibold text-cs2-accent transition-[background-color,border-color,transform] duration-150 hover:border-cs2-accent/65 hover:brightness-105 active:scale-[0.98] disabled:opacity-45"
+          aria-busy={!!libraryScanning}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-cs2-accent/40 bg-cs2-accent-soft px-2.5 text-[12px] font-semibold text-cs2-accent transition-colors duration-150 hover:border-cs2-accent/65 disabled:cursor-progress"
           onClick={() => void onScan()}
         >
-          {libraryScanning ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden /> : <ScanSearch className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-          {libraryScanning ? t("library.btnScanning") : t("library.btnScan")}
+          <ScanSearch className="library-refresh-icon h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>{t("library.btnScan")}</span>
+          {libraryScanning && <span role="status" className="sr-only">{t("library.btnScanning")}</span>}
         </button>
         <button
           type="button"

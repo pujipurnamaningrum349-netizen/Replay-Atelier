@@ -353,12 +353,19 @@ def render_frames(
         width, height = dimensions["width"], dimensions["height"]
         # GPU display scaling never reaches the HLAE frames. Test the real
         # image, not the desktop resolution, and set square pixels explicitly.
-        if abs(width * 3 - height * 4) <= 3:
-            output_height = (height + 1) // 2 * 2
-            output_width = 2 * round(output_height * 8 / 9)
+        from .recording_layout import is_four_three, should_stretch_to_16_9, stretched_16_9_size
+
+        actual_size = (width, height)
+        if stretch_4_3 is True:
+            if is_four_three(actual_size):
+                output_width, output_height = stretched_16_9_size(actual_size)
+                video_filter = f"scale={output_width}:{output_height}:flags=lanczos,setsar=1"
+            elif abs(width * 9 - height * 16) > 9:
+                raise ValueError(f"HLAE 实际画面为 {width} × {height}，无法按 4:3 拉伸。")
+        elif should_stretch_to_16_9(actual_size):
+            # 自动模式跟随游戏拉伸习惯：4:3、5:4、16:10 等窄于 16:9 的横屏比例统一拉成 16:9
+            output_width, output_height = stretched_16_9_size(actual_size)
             video_filter = f"scale={output_width}:{output_height}:flags=lanczos,setsar=1"
-        elif stretch_4_3 is True and abs(width * 9 - height * 16) > 9:
-            raise ValueError(f"HLAE 实际画面为 {width} × {height}，无法按 4:3 拉伸。")
     partial = job.folder / "export.part.mp4"
     try:
         with log.open("wb") as errors:
@@ -787,8 +794,13 @@ def read_capture(identifier: str, request: Request):
 def start_hlae(hlae: Path, cs2: Path, stem: str, *, stretch_4_3: bool = False, playback_size=None, full_background: bool = False):
     command = "-steam -insecure -worldwide -afxDisableSteamStorage -console -novid"
     if stretch_4_3 or playback_size:
+        from .recording_layout import aspect_ratio_mode
+
         width, height = STRETCH_SOURCE_SIZE if stretch_4_3 else playback_size
         command += f" -windowed -noborder -w {width} -h {height}"
+        mode = aspect_ratio_mode((width, height))
+        if mode is not None:
+            command += f" +setting.aspectratiomode {mode}"
     if full_background and not (stretch_4_3 or playback_size):
         command += " -windowed -noborder"
     command += f" +sv_lan 1 +exec {stem}"

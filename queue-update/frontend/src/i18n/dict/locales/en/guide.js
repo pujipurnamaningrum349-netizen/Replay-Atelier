@@ -36,7 +36,7 @@ export default {
   "dashboard.cardSettingsDesc": "OBS · CS2 · LLM",
   "dashboard.cardSettingsHint": "Connections & environment",
   "guide.pageTitle": "Getting Started",
-  "guide.pageSubtitle": "Choose either method. Built-in HLAE works without OBS.",
+  "guide.pageSubtitle": "Record with built-in HLAE. OBS is optional.",
   "guide.quickStartTitle": "Quick Start",
   "guide.step1": "Import a demo",
   "guide.step2": "Analyze and select a player",

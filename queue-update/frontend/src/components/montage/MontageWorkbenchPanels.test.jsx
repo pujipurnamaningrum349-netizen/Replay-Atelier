@@ -11,11 +11,12 @@ const translate = (key, params = {}) => {
 
 vi.mock("../../i18n/useT.js", () => ({ useT: () => translate }));
 
-function renderToolbar(onSaveDraft, onDrafts = vi.fn()) {
+function renderToolbar(onSaveDraft, onDrafts = vi.fn(), onRenameVideo = vi.fn()) {
   render(
     <MontageWorkbenchToolbar
       isPage
       montageTitle="montage_20260809_2108"
+      onRenameVideo={onRenameVideo}
       subtitle="subtitle"
       autosaveLabel="ready"
       poolSelectedCount={2}
@@ -35,6 +36,36 @@ function renderToolbar(onSaveDraft, onDrafts = vi.fn()) {
 }
 
 describe("MontageWorkbenchToolbar save dialog", () => {
+  it("edits the video name inline and lets the IME consume Enter first", () => {
+    const rename = vi.fn();
+    renderToolbar(vi.fn(), vi.fn(), rename);
+    fireEvent.click(screen.getByText("montage_20260809_2108"));
+    const input = screen.getByLabelText("montage.videoName");
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionEnd - input.selectionStart).toBe(input.value.length);
+    fireEvent.change(input, { target: { value: "育苗小学高光" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(rename).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(rename).toHaveBeenCalledWith("育苗小学高光");
+    expect(screen.queryByLabelText("montage.videoName")).toBeNull();
+  });
+
+  it("cancels with Escape and commits when leaving the input", () => {
+    const rename = vi.fn();
+    renderToolbar(vi.fn(), vi.fn(), rename);
+    fireEvent.click(screen.getByText("montage_20260809_2108"));
+    const input = screen.getByLabelText("montage.videoName");
+    fireEvent.change(input, { target: { value: "discard" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(rename).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("montage_20260809_2108"));
+    const next = screen.getByLabelText("montage.videoName");
+    fireEvent.change(next, { target: { value: "高光合集" } });
+    fireEvent.blur(next);
+    expect(rename).toHaveBeenCalledWith("高光合集");
+  });
+
   it("places a working drafts button after history", () => {
     const onDrafts = vi.fn();
     renderToolbar(vi.fn(), onDrafts);

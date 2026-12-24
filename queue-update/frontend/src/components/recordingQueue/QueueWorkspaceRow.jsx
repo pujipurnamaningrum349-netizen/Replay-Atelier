@@ -8,6 +8,7 @@ import {
   Skull,
   Sparkles,
   Trash2,
+  Unlink2,
 } from "lucide-react";
 import { useT } from "../../i18n/useT.js";
 import { estimateItemRecordSeconds } from "../../utils/recordingQueueDerive";
@@ -45,6 +46,7 @@ export default function QueueWorkspaceRow({
   selected,
   onSelect,
   onRemove,
+  onUnmerge,
   globalPacing,
   queueIndex = 0,
   dragReorderEnabled = false,
@@ -127,6 +129,20 @@ export default function QueueWorkspaceRow({
                 <AlertTriangle className="h-3 w-3" aria-hidden />
               </span>
             ) : null}
+            {item.mergedFromCount > 1 ? (
+              <span className={`inline-flex h-[17px] items-center rounded px-1.5 text-[10px] font-semibold ${
+                item.crossDemoMerge
+                  ? "bg-cs2-violet-surface text-cs2-violet-on-surface"
+                  : "bg-cs2-accent-soft text-cs2-accent"
+              }`}>
+                {item.crossDemoMerge ? `跨局 ×${item.mergedFromCount}` : `同局 ×${item.mergedFromCount}`}
+              </span>
+            ) : null}
+            {item.returnedFromFailure ? (
+              <span className="inline-flex h-[17px] items-center rounded bg-cs2-amber-surface px-1.5 text-[10px] font-semibold text-cs2-amber-on-surface">
+                {t("queue.rowMarkReturned")}
+              </span>
+            ) : null}
             {hasPov ? (
               <span className="inline-flex h-[17px] items-center rounded bg-cs2-cyan-surface px-1.5 text-[10px] font-semibold text-cs2-cyan-on-surface">
                 {t("queue.rowMarkPov")}
@@ -141,6 +157,25 @@ export default function QueueWorkspaceRow({
         </span>
       </button>
 
+      {item.mergedFromCount > 1 && onUnmerge ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onUnmerge();
+          }}
+          className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-semibold transition-colors ${
+            item.crossDemoMerge
+              ? "border-cs2-violet-border bg-cs2-violet-surface/70 text-cs2-violet-on-surface hover:bg-cs2-violet-surface"
+              : "border-cs2-accent/45 bg-cs2-accent-soft/70 text-cs2-accent hover:bg-cs2-accent hover:text-cs2-text-on-accent"
+          }`}
+          title={`拆回 ${item.mergedFromCount} 条独立视频`}
+          aria-label={`拆回 ${item.mergedFromCount} 条独立视频`}
+        >
+          <Unlink2 className="h-3 w-3" />
+          {`拆回 ${item.mergedFromCount} 段`}
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={(event) => {

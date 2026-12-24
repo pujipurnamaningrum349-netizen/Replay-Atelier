@@ -890,7 +890,13 @@ def _obs_paths_from_uninstall_registry() -> list[Path]:
 
 
 def detect_obs_path() -> Optional[str]:
-    """查找 OBS 可执行文件。优先级：卸载注册表 → 常见安装路径 → PATH。"""
+    """用户选择 OBS 后，先检查随程序提供的副本，再查找系统安装。"""
+    if os.getenv("CS2_INSIGHT_ATELIER") == "1":
+        root = Path(__file__).resolve().parents[2]
+        for folder in (root / "tools/obs-studio", root / "obs-studio"):
+            candidate = _obs64_from_install_root(folder)
+            if candidate:
+                return str(candidate)
     for candidate in _obs_paths_from_uninstall_registry():
         return str(candidate.resolve())
     for p in _DEFAULT_OBS_PATHS:
@@ -1202,25 +1208,12 @@ def discover_atelier_paths(cfg, root):
     ffmpeg, _ = atelier_media_pair(root, cfg.ffmpeg_path)
     if ffmpeg:
         assign(cfg, "ffmpeg_path", str(ffmpeg))
-    obs = _valid_exe(cfg.obs.obs_path, ("obs64.exe", "obs32.exe", "obs.exe"))
-    if not obs:
-        for folder in (root / "tools/obs-studio", root / "obs-studio"):
-            obs = _obs64_from_install_root(folder)
-            if obs:
-                break
-        if not obs:
-            try:
-                obs = _valid_exe(detect_obs_path(), ("obs64.exe", "obs32.exe", "obs.exe"))
-            except OSError:
-                pass
-    if obs:
-        if cfg.obs.obs_path != str(obs):
-            cfg.obs.obs_config_verified = False
-        assign(cfg.obs, "obs_path", str(obs))
     current = Path(cfg.demo_directory).expanduser() if cfg.demo_directory.strip() else None
     replay = cs2.parents[2] / "csgo/replays" if cs2 and len(cs2.parents) >= 3 else None
+    appdata = os.environ.get("APPDATA")
+    perfect_world = Path(appdata) / "Wmpvp/demo" if appdata else None
     if not current or not _is_dir_safe(current):
-        options = [replay, *(Path(w).expanduser() for w in cfg.demo_watch_paths if w.strip())]
+        options = [replay, *(Path(w).expanduser() for w in cfg.demo_watch_paths if w.strip()), perfect_world]
         found = next((p for p in options if p and p.is_absolute() and _is_dir_safe(p)), None)
         if found:
             assign(cfg, "demo_directory", str(found))
@@ -1230,8 +1223,10 @@ def discover_atelier_paths(cfg, root):
             old = Path(w)
             if old.as_posix().lower().endswith("/csgo/replays") and not _is_dir_safe(old):
                 watches[i] = str(replay)
-        if not watches:
-            watches.append(str(replay))
+    if not watches:
+        for source in (current, replay, perfect_world):
+            if source and source.is_absolute() and _is_dir_safe(source) and str(source) not in watches:
+                watches.append(str(source))
     assign(cfg, "demo_watch_paths", list(dict.fromkeys(watches)))
     if not cfg.montage_export_dir.strip():
         assign(cfg, "montage_export_dir", str(_videos_folder() / "回放工坊"))
@@ -1245,11 +1240,25 @@ def discover_atelier_paths(cfg, root):
     return changed
 
 
-def initialize_atelier_paths(cfg):
+def initialize_atelier_paths(cfg) -> dict[str, bool]:
+    """First desktop launch only. Existing installations keep their own choices."""
+    from .local_steam_account import library_accounts, update_library_accounts
+
+    result = {"saved": False, "account": False}
     try:
         updated = discover_atelier_paths(cfg, Path(__file__).resolve().parents[2])
         if updated:
             save_config(cfg)
             logger.info("Resolved local paths: %s", ", ".join(updated))
+        result["saved"] = True
     except (ValueError, OSError, RuntimeError) as exc:
         logger.warning("Path discovery incomplete: %s", type(exc).__name__)
+    try:
+        accounts = library_accounts("127.0.0.1")
+        active = accounts.get("local_steam_id")
+        if active and not accounts.get("default_steam_id"):
+            accounts = update_library_accounts("default", active, "", [])
+        result["account"] = bool(accounts.get("default_steam_id"))
+    except (ValueError, OSError, RuntimeError) as exc:
+        logger.warning("Steam account setup incomplete: %s", type(exc).__name__)
+    return result

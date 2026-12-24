@@ -12,6 +12,7 @@ class ApplicationState:
     """Small, explicit home for resources whose lifetime is owned by FastAPI."""
 
     demo_watcher: DemoWatcher | None = None
+    first_setup: dict[str, bool] | None = None
 
 
 application_state = ApplicationState()

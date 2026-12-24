@@ -28,7 +28,7 @@ from ...map_material_vpk import (
     normalize_map_material_id,
 )
 from ...player_aliases import PlayerAliases, PlayerAliasError, player_alias_roster
-from ...pov_hud_manager import PovHudError
+from ...pov_hud_manager import PovHudError, PovHudManager
 from ...skybox_resources import list_skybox_resources
 from ...skybox_vpk import SkyboxVpkError, normalize_skybox_id
 from ...weather_effects import (
@@ -131,7 +131,12 @@ def launch_cs2_play_demo(
             weather_effect_id = RAIN_WEATHER_EFFECT_ID
         if map_material_id != "default" and weather_effect_id != DEFAULT_WEATHER_EFFECT_ID:
             raise HTTPException(422, "打蜡与天气效果不能同时启用。")
-        return demo_playback_service.launch(
+        fallback_map = None
+        if weather_effect_id != DEFAULT_WEATHER_EFFECT_ID:
+            fallback_map = PovHudManager(cfg).incompatible_weather_map(demo_path, weather_effect_id)
+            if fallback_map:
+                weather_effect_id = DEFAULT_WEATHER_EFFECT_ID
+        result = demo_playback_service.launch(
             demo_path,
             cfg,
             DemoPlaybackPovOptions(
@@ -150,6 +155,7 @@ def launch_cs2_play_demo(
                 weather_effect_id=weather_effect_id,
             ),
         )
+        return {**result, "weather_fallback_map": fallback_map} if fallback_map else result
     except PlayerAliasError as exc:
         raise HTTPException(422, str(exc)) from exc
     except SkyboxVpkError as exc:

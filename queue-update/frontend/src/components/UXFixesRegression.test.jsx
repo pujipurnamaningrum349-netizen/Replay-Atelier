@@ -35,6 +35,25 @@ describe("UX regression checks", () => {
     expect(dialog.className).not.toContain("fixed");
   });
 
+  it("remembers library footprint visibility independently of analysis", () => {
+    useWorkspaceNavigationStore.setState({ footprints: [{ key: "demo:1", mapName: "de_dust2" }] });
+    const open = key => render(<MemoryRouter><RecentFootprintsStrip compact collapseStorageKey={key} /></MemoryRouter>);
+    const toggle = () => fireEvent.click(screen.getByRole("button", { name: "最近足迹与标记" }));
+    const library = open("test:footprints");
+    toggle();
+    library.unmount();
+    const analysis = open();
+    expect(screen.getByTestId("footprint-card")).toBeTruthy();
+    analysis.unmount();
+    const returned = open("test:footprints");
+    expect(screen.queryByTestId("footprint-card")).toBeNull();
+    toggle();
+    returned.unmount();
+    open("test:footprints");
+    expect(screen.getByTestId("footprint-card")).toBeTruthy();
+    localStorage.removeItem("test:footprints");
+  });
+
   it("hides raw numeric demo filenames and renders non-wrapping key info on footprint cards", () => {
     useWorkspaceNavigationStore.setState({
       footprints: [

@@ -94,4 +94,56 @@ describe("RecordingControlDock", () => {
     expect(status.className).toContain("text-cs2-amber-on-surface");
     expect(screen.queryByText("queue.dockStatusReady")).toBeNull();
   });
+
+  it("renders map appearance selector and compatibility warning", () => {
+    const onChange = vi.fn();
+    render(
+      <RecordingControlDock
+        queueLength={1}
+        totalEstimateSec={19}
+        batchRecording={false}
+        steamRunning={true}
+        onStart={vi.fn()}
+        onAbort={vi.fn()}
+        onClear={vi.fn()}
+        disabledStart={false}
+        mapAppearance={{
+          value: "rain",
+          onChange,
+          warning: "Mirage 的雨天资源已过期",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("queue-map-appearance-control")).toBeTruthy();
+    expect(screen.getByText("Mirage 的雨天资源已过期")).toBeTruthy();
+    screen.getByRole("radio", { name: "queue.mapAppearanceWaxed" }).click();
+    expect(onChange).toHaveBeenCalledWith("waxed_reflection");
+  });
+
+  it("lets Start Recording emit a blocked reason toast instead of blocking click silently", () => {
+    const onStart = vi.fn();
+    const onStartBlocked = vi.fn();
+    render(
+      <RecordingControlDock
+        queueLength={1}
+        totalEstimateSec={12}
+        batchRecording={false}
+        steamRunning={false}
+        disabledStart={true}
+        disabledStartReason="请先启动并登录 Steam"
+        onStart={onStart}
+        onStartBlocked={onStartBlocked}
+        onAbort={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("recording-start-disabled-reason")).toBeNull();
+    const startBtn = screen.getByRole("button", { name: "queue.btnStartRecording" });
+    expect(startBtn.disabled).toBe(false);
+    expect(startBtn.getAttribute("aria-disabled")).toBe("true");
+    expect(startBtn.getAttribute("title")).toBe("请先启动并登录 Steam");
+    startBtn.click();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onStartBlocked).toHaveBeenCalledWith("请先启动并登录 Steam");
+  });
 });

@@ -5,6 +5,7 @@ import { useRecordingQueue } from "../../stores/recordingQueueStore";
 import { useQueueNotices } from "../../stores/queueNotices";
 import { buildRecordingQueueRequestsFromQueue } from "../../utils/recordingBatch";
 import QueueInspectorPanel from "./QueueInspectorPanel";
+import QueuePlanStrip from "./QueuePlanStrip";
 import QueueWorkspaceRow from "./QueueWorkspaceRow";
 
 const sample = {
@@ -17,7 +18,6 @@ const sample = {
 const request = () => buildRecordingQueueRequestsFromQueue(useRecordingQueue.getState().queue, {}, [], [], [])[0];
 const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
 const select = (name) => fireEvent.click(screen.getByRole("radio", { name }));
-const point = (n) => click("选择连录端点 " + n);
 function View() {
   const item = useRecordingQueue((s) => s.queue[0]);
   return <>
@@ -31,21 +31,34 @@ beforeEach(() => {
   useRecordingQueue.setState({ queue: [], globalPacing: {} });
   useRecordingQueue.getState().addToQueue(sample);
 });
-test("starts smart, then joins reversed endpoints, preserves other cuts and omits internal fades", () => {
+test("starts smart, does not merge by clicking numbers, and toggles merge via connector showing 合并", () => {
   render(<View />);
   expect(request().kill_joins).toBeUndefined();
   expect(screen.getAllByRole("radio", { name: /^(智能合并|全部分开|全部连录)$/ }))
     .toEqual(["智能合并", "全部分开", "全部连录"].map(name => screen.getByRole("radio", { name })));
   select("全部分开");
   expect(request().kill_joins).toEqual([]);
-  point(4);
+  const grouping = screen.getByRole("group", { name: /点击编号可单独设置该段前后留白/ });
+  expect(screen.queryByRole("button", { name: /选择连录端点/ })).toBeNull();
+  const nodeOne = [...grouping.querySelectorAll("span")].find((el) => el.textContent === "1");
+  const nodeTwo = [...grouping.querySelectorAll("span")].find((el) => el.textContent === "2");
+  fireEvent.click(nodeOne);
+  fireEvent.click(nodeTwo);
   expect(request().kill_joins).toEqual([]);
-  point(2);
-  expect(request().kill_joins).toEqual([[1100,2200], [2200,3400]]);
+  const link23 = screen.getByRole("button", { name: /连录第 2、3 杀/ });
+  expect(link23.textContent).not.toContain("合并");
+  fireEvent.click(link23);
+  expect(request().kill_joins).toEqual([[1100,2200]]);
   expect(request().kill_transitions).toEqual([]);
+  const merged23 = screen.getByRole("button", { name: /分开第 2、3 杀/ });
+  expect(merged23.textContent).toContain("合并");
+  fireEvent.click(screen.getByRole("button", { name: /连录第 3、4 杀/ }));
+  expect(request().kill_joins).toEqual([[1100,2200], [2200,3400]]);
   click(/分开第 2、3 杀/);
   expect(request().kill_joins).toEqual([[2200,3400]]);
   expect(request().kill_transitions).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /连录第 2、3 杀/ }).textContent).not.toContain("合并");
+  expect(screen.getByRole("button", { name: /分开第 3、4 杀/ }).textContent).toContain("合并");
   select("全部连录");
   expect(request().kill_joins).toHaveLength(4);
   click(/^击杀 3 · C/);
@@ -85,4 +98,70 @@ test("the close button and the preference each hide both warnings", () => {
   act(() => useQueueNotices.getState().setHidden(true));
   expect(count()).toBe(0);
   expect(localStorage.getItem("atelier.queue.hideMissingInput")).toBe("1");
+});
+
+test("clicking a kill number edits that segment lead-in and tail without merging", async () => {
+  const saved = [];
+  const roundPlan = {
+    status: "ready",
+    plan: {
+      tick_rate: 64,
+      active_segments: [
+        { perspective: "killer", fragment_tick: null, pacing_key: "seg-1", anchor_ticks: [1000], start_tick: 872, end_tick: 1128 },
+        { perspective: "killer", fragment_tick: null, pacing_key: "seg-2", anchor_ticks: [1100], start_tick: 972, end_tick: 1228 },
+        { perspective: "killer", fragment_tick: null, pacing_key: "seg-34", anchor_ticks: [2200, 3400], start_tick: 2072, end_tick: 3528 },
+        { perspective: "killer", fragment_tick: null, pacing_key: "seg-5", anchor_ticks: [3500], start_tick: 3372, end_tick: 3628 },
+      ],
+    },
+  };
+  useRecordingQueue.setState({ queue: [{ ...sample, killGrouping: ["2200:3400"] }] });
+  function PlanView() {
+    const item = useRecordingQueue((s) => s.queue[0]);
+    return <QueuePlanStrip item={item} globalPacing={{}} roundPlan={roundPlan}
+      saveReplayHold={async (patch) => { saved.push(patch); }} canSelectKills canEditSegments />;
+  }
+  render(<PlanView />);
+
+  const node1 = screen.getByRole("button", { name: "第 1 杀 · 设置本段前后留白" });
+  const node2 = screen.getByRole("button", { name: "第 2 杀 · 设置本段前后留白" });
+  const node3 = screen.getByRole("button", { name: "第 3 杀 · 设置本段前后留白" });
+  const node4 = screen.getByRole("button", { name: "第 4 杀 · 设置本段前后留白" });
+
+  fireEvent.click(node1);
+  expect(node1.getAttribute("aria-pressed")).toBe("true");
+  const preInput = screen.getByRole("spinbutton", { name: "片段前留白" });
+  const postInput = screen.getByRole("spinbutton", { name: "片段后留白" });
+  expect(preInput.value).toBe("2");
+  expect(postInput.value).toBe("2");
+  // Save & Reset icon buttons are always shown even before editing
+  expect(screen.getByRole("button", { name: "片段前留白 · 设为默认" }).className).toContain("text-cs2-text-success");
+  expect(screen.getByRole("button", { name: "片段后留白 · 设为默认" }).className).toContain("text-cs2-text-success");
+  expect(screen.getByRole("button", { name: "片段前留白 · 恢复本段默认" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "片段后留白 · 恢复本段默认" })).toBeTruthy();
+
+  fireEvent.change(preInput, { target: { value: "3.5" } });
+  expect(useRecordingQueue.getState().queue[0].segmentPacing["seg-1"]).toEqual({ pre_sec: 3.5 });
+  expect(screen.getByRole("button", { name: "片段前留白 · 设为默认" }).className).not.toContain("text-cs2-text-success");
+
+  fireEvent.click(screen.getByRole("button", { name: "片段前留白 · 设为默认" }));
+  expect(saved).toEqual([{ pre_first_sec: 3.5 }]);
+  expect((await screen.findByRole("button", { name: "片段前留白 · 已设为默认" })).className).toContain("text-cs2-text-success");
+  expect(useRecordingQueue.getState().queue[0].segmentPacing["seg-1"]).toBeUndefined();
+
+  fireEvent.click(node2);
+  expect(request().kill_joins).toEqual(["2200:3400"].map(s => s.split(":").map(Number)));
+  expect(node1.getAttribute("aria-pressed")).toBe("false");
+  expect(node2.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(screen.getByRole("spinbutton", { name: "片段后留白" }), { target: { value: "4" } });
+  expect(useRecordingQueue.getState().queue[0].segmentPacing["seg-2"]).toEqual({ post_sec: 4 });
+  fireEvent.click(screen.getByRole("button", { name: "片段后留白 · 恢复本段默认" }));
+  expect(useRecordingQueue.getState().queue[0].segmentPacing["seg-2"]).toBeUndefined();
+  expect(screen.getByRole("button", { name: "片段后留白 · 设为默认" }).className).toContain("text-cs2-text-success");
+
+  fireEvent.click(node3);
+  expect(node3.getAttribute("aria-pressed")).toBe("true");
+  expect(node4.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(node4);
+  expect(screen.queryByRole("spinbutton", { name: "片段前留白" })).toBeNull();
 });

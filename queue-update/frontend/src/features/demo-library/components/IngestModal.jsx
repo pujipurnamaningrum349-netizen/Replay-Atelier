@@ -226,7 +226,8 @@ export default function IngestModal({ isOpen, onClose, onIngest }) {
           <button
             type="button"
             aria-label={t("dialog.ingestRefresh")}
-            disabled={ingesting}
+            disabled={ingesting || listLoading}
+            aria-busy={listLoading}
             onClick={() => void fetchDiscovered()}
             className="flex items-center justify-center rounded-md border border-cs2-border p-1.5 text-cs2-text-secondary hover:bg-cs2-bg-hover hover:text-cs2-text-primary disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -252,8 +253,8 @@ export default function IngestModal({ isOpen, onClose, onIngest }) {
 
         {/* List */}
         <div className="flex-1 overflow-y-auto p-2">
-          {listLoading ? (
-            <div className="flex h-32 items-center justify-center">
+          {listLoading && !items.length ? (
+            <div className="delayed-feedback flex h-32 items-center justify-center">
               <Cs2LoadingAnimation />
             </div>
           ) : listError ? (

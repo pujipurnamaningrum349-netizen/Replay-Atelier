@@ -135,14 +135,14 @@ function FootprintNoteEditor({ item, en, onSave, onCancel }) {
   );
 }
 
-export function RecentFootprintsStrip({ className = "", compact = false }) {
+export function RecentFootprintsStrip({ className = "", compact = false, collapseStorageKey }) {
   const s = useSafeOptionalAppShell();
   const inRouter = useInRouterContext();
   if (!inRouter) return null;
-  return <RecentFootprintsStripRouter className={className} compact={compact} appShell={s} />;
+  return <RecentFootprintsStripRouter className={className} compact={compact} appShell={s} collapseStorageKey={collapseStorageKey} />;
 }
 
-function RecentFootprintsStripRouter({ className = "", compact = false, appShell: s }) {
+function RecentFootprintsStripRouter({ className = "", compact = false, appShell: s, collapseStorageKey }) {
   const navigate = useNavigate();
   const en = useLocaleStore((state) => state.effectiveLocale === "en");
   const footprints = useWorkspaceNavigationStore((state) => state.footprints);
@@ -152,7 +152,15 @@ function RecentFootprintsStripRouter({ className = "", compact = false, appShell
   const removeFootprint = useWorkspaceNavigationStore((state) => state.removeFootprint);
   const clearUnpinned = useWorkspaceNavigationStore((state) => state.clearUnpinnedFootprints);
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return Boolean(collapseStorageKey) && localStorage.getItem(collapseStorageKey) === "1"; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    if (!collapseStorageKey) return;
+    try { localStorage.setItem(collapseStorageKey, collapsed ? "1" : "0"); }
+    catch { /* The current view can still be collapsed if storage is unavailable. */ }
+  }, [collapseStorageKey, collapsed]);
   const [filterMode, setFilterMode] = useState("all");
   const [editingKey, setEditingKey] = useState(null);
 
@@ -287,15 +295,9 @@ function RecentFootprintsStripRouter({ className = "", compact = false, appShell
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[11px]">
-                      {isActive && (
-                        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-cs2-emerald-surface px-2 py-0.5 text-[10.5px] font-semibold text-cs2-emerald-on-surface">
-                          <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
-                          {en ? "Active" : "分析中"}
-                        </span>
-                      )}
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px]">
                       {map && (
-                        <span className="max-w-full truncate rounded-md bg-cs2-bg-card px-1.5 py-0.5 font-semibold text-cs2-text-primary">
+                        <span className="min-w-0 truncate font-semibold text-cs2-text-primary" title={map}>
                           {map}
                         </span>
                       )}
@@ -346,11 +348,17 @@ function RecentFootprintsStripRouter({ className = "", compact = false, appShell
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
+                    {isActive && (
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-cs2-emerald-surface px-2 py-0.5 text-[10.5px] font-semibold text-cs2-emerald-on-surface">
+                        <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                        {en ? "Active" : "分析中"}
+                      </span>
+                    )}
                     <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-cs2-text-primary">
                       {headline}
                     </p>
                     {item.note && (
-                      <span className="max-w-[120px] shrink-0 truncate rounded-full bg-cs2-accent-soft px-2 py-0.5 text-[10px] font-semibold text-cs2-accent">
+                      <span className="max-w-[36%] shrink-0 truncate rounded-full bg-cs2-accent-soft px-2 py-0.5 text-[10px] font-semibold text-cs2-accent">
                         {item.note}
                       </span>
                     )}
@@ -488,15 +496,15 @@ export function AnalysisFootprintButton({ entry }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-colors ${
+        className={`inline-flex min-w-0 max-w-full items-center border transition-colors ${
           pinned
             ? "border-cs2-accent/55 bg-cs2-accent-soft text-cs2-accent"
-            : "border-cs2-border-subtle bg-cs2-bg-elevated text-cs2-text-primary hover:border-cs2-accent/45"
+            : "border-cs2-border bg-cs2-bg-input text-cs2-text-primary hover:border-cs2-accent/45"
         }`}
         title={existing?.note || (en ? "Mark this Demo in footprints" : "把当前 Demo 和查看位置做个标记")}
       >
         <Bookmark className={`h-3.5 w-3.5 shrink-0 ${pinned ? "fill-current" : ""}`} aria-hidden />
-        <span>{existing?.note || (pinned ? (en ? "Marked" : "已标记") : (en ? "Mark" : "做标记"))}</span>
+        <span className="max-w-44 truncate">{existing?.note || (pinned ? (en ? "Marked" : "已标记") : (en ? "Mark" : "做标记"))}</span>
       </button>
       {popover && (typeof document !== "undefined" ? createPortal(popover, document.body) : popover)}
     </div>

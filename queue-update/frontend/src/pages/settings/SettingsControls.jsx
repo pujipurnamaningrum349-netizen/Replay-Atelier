@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Loader2, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import API from "../../api/api";
 import { desktopBridge } from "../../desktop/desktopBridge.js";
 import SelectMenu from "../../components/ui/SelectMenu";
@@ -24,9 +24,10 @@ export function SettingsButton({ variant = "secondary", icon: Icon, busy = false
     <button
       type="button"
       className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-xs transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${iconOnly ? "w-8" : variant === "ghost" ? "px-2" : "px-3"} ${BUTTON_VARIANTS[variant] ?? BUTTON_VARIANTS.secondary} ${className}`}
+      aria-busy={busy}
       {...rest}
     >
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : Icon ? <Icon className="h-3.5 w-3.5" aria-hidden /> : null}
+      {Icon ? <Icon className="settings-control-icon h-3.5 w-3.5" aria-hidden /> : null}
       {children}
     </button>
   );

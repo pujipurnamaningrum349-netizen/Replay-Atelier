@@ -1,10 +1,13 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import API from "../api/api";
 import { getObsConfigStatus } from "../api/obsConfigCenter";
 import { useLocaleStore } from "../i18n/localeStore.js";
 import GuidePage from "./GuidePage";
+import { selectRecorder } from "../stores/obsSetup";
+
+vi.mock("../stores/obsSetup", () => ({ selectRecorder: vi.fn() }));
 
 const useAppShellMock = vi.hoisted(() => vi.fn());
 
@@ -77,7 +80,10 @@ describe("GuidePage announcements", () => {
 
 describe("GuidePage setup checklist refresh", () => {
   afterEach(() => vi.unstubAllGlobals());
-  beforeEach(() => vi.stubGlobal("__APP_VERSION__", "2.8.5-atelier.27"));
+  beforeEach(() => {
+    vi.stubGlobal("__APP_VERSION__", "2.9.1");
+    vi.stubGlobal("__REPLAY_ATELIER__", true);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     useLocaleStore.setState({
@@ -98,7 +104,7 @@ describe("GuidePage setup checklist refresh", () => {
 
     renderGuide();
 
-    await waitFor(() => expect(API.get).toHaveBeenCalledWith("/config/quick-check"));
+    await waitFor(() => expect(quickCheckCalls()).toBe(1));
     expect(obsSetupCard().className).toContain("bg-cs2-bg-card");
     expect(obsSetupCard().className).not.toContain("bg-cs2-red-surface");
 
@@ -106,7 +112,8 @@ describe("GuidePage setup checklist refresh", () => {
       resolveQuickCheck({ data: freshStatus });
     });
 
-    await screen.findByText("连接并检查 OBS");
+    await screen.findByText("设置 FFmpeg 路径");
+    expect(obsSetupCard().textContent).toContain("可选");
     expect(screen.queryByText("您已可以用 OBS 录制")).toBeNull();
   });
 
@@ -122,15 +129,20 @@ describe("GuidePage setup checklist refresh", () => {
   });
 
   test("reports each method separately and leaves the optional AI key neutral", async () => {
-    API.get.mockResolvedValue({ data: { ...freshStatus, ffmpeg_ok: true, hlae_ready: true } });
+    API.get.mockResolvedValue({ data: { ...freshStatus, ffmpeg_ok: true, hlae_ready: true, steam_running: true } });
     getObsConfigStatus.mockResolvedValue({ obs_connected: true });
     renderGuide();
-    await screen.findByText("您已可以用 HLAE 内录");
-    await screen.findByText("OBS 配置待检查");
+    const ready = await screen.findByText("HLAE 内录已就绪，可以开始使用");
+    expect(ready.compareDocumentPosition(screen.getByText("快速上手")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("打开 Demo 库").getAttribute("href")).toBe("/library");
+    expect(getObsConfigStatus).not.toHaveBeenCalled();
+    expect(selectRecorder).not.toHaveBeenCalled();
     expect(screen.getByText("可选").closest("li").textContent).toContain("未配置");
     expect(screen.getByText("未配置").getAttribute("href")).toBe("/settings?tab=parse");
-    expect(screen.getAllByText("必需")).toHaveLength(2);
-    expect(screen.getAllByText("已就绪")).toHaveLength(2);
+    expect(screen.getAllByText("必需")).toHaveLength(3);
+    expect(screen.getAllByText("已就绪")).toHaveLength(3);
+    fireEvent.click(screen.getByText("选择并配置 OBS"));
+    expect(selectRecorder).toHaveBeenCalledWith("obs");
   });
 
   test("only marks OBS ready after its health check passes", async () => {
@@ -141,7 +153,7 @@ describe("GuidePage setup checklist refresh", () => {
     renderGuide();
     await screen.findByText("您已可以用 OBS 录制");
     expect(obsSetupCard().textContent).toContain("当前默认");
-    expect(screen.queryByText("您已可以用 HLAE 内录")).toBeNull();
+    expect(screen.queryByText("HLAE 内录已就绪，可以开始使用")).toBeNull();
     expect(screen.getAllByText("必需")).toHaveLength(1);
   });
 
@@ -175,8 +187,9 @@ describe("GuidePage setup checklist refresh", () => {
     renderGuide();
     await screen.findByText("Steam 客户端");
     expect(screen.getByText("未启动 · 重新检测")).toBeTruthy();
-    expect(screen.getAllByText("请先启动 Steam 客户端")).toHaveLength(2);
-    expect(screen.queryByText("您已可以用 HLAE 内录")).toBeNull();
+    expect(screen.getByText(/启动 Steam 并登录/)).toBeTruthy();
+    expect(getObsConfigStatus).not.toHaveBeenCalled();
+    expect(screen.queryByText("HLAE 内录已就绪，可以开始使用")).toBeNull();
     expect(screen.queryByText("您已可以用 OBS 录制")).toBeNull();
   });
 });

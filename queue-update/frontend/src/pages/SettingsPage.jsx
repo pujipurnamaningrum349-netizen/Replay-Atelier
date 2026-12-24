@@ -1,3 +1,4 @@
+import { isAtelierBuild } from "../utils/atelierBuild";
 import { reportSetting } from "../stores/settingNotice";
 import CancelObsSetup from "../components/settings/CancelObsSetup";
 import { useAutosave } from "../hooks/useAutosave.js";
@@ -6,6 +7,7 @@ import { useQueueNotices } from "../stores/queueNotices";
 import { Tags } from "lucide-react";
 import ClipTagPreferences from "../components/settings/ClipTagPreferences.jsx";
 import DesktopPreferences from "../components/settings/DesktopPreferences.jsx";
+import WindowsStartupSettings from "../components/settings/WindowsStartupSettings.jsx";
 import LibraryAccounts from "../components/settings/LibraryAccounts.jsx";
 import { RecordingPreferences } from "../components/settings/RecordingPreferences.jsx";
 import { useObsSetup, startObsSetup, cancelObsSetup, updateObsHealth } from "../stores/obsSetup.js";
@@ -248,7 +250,7 @@ export default function SettingsPage() {
   }, []);
 
   // OBS Config Check / Calibrate
-  const localObsConnect = __APP_VERSION__.includes("-atelier.");
+  const localObsConnect = isAtelierBuild();
   const setup = useObsSetup();
   const [manualCheck, setChecking] = useState(false);
   const checking = manualCheck || setup.busy;
@@ -272,7 +274,7 @@ export default function SettingsPage() {
       setQueueNavigationSaving(false);
     }
   };
-  const playerConfigLoading = shell.configBackupLoading;
+  const playerConfigLoading = shell.configBackupLoading && !shell.configBackupStatus;
   const playerConfigStatus = shell.configBackupStatus;
   useEffect(() => {
     setActiveTab(resolveTabFromSearch(searchParams));
@@ -813,6 +815,7 @@ export default function SettingsPage() {
     const label = labelKey ? t("settings." + labelKey) : t("settings.pageTitle");
     try {
       await API.put("config", payload);
+      shell.setAutoUpdatesEnabled?.(payload.update_auto_check_on_startup !== false);
       useLocaleStore.getState().hydrate(payload.locale);
       setSavedConfig(config);
       if (changes.length) reportSetting(label);
@@ -1089,7 +1092,7 @@ export default function SettingsPage() {
       }}>
           <div className={`mx-auto w-full px-4 pb-6 pt-5 sm:px-8 @min-[864px]/settings:pt-7 lg:px-10 ${activeTab === "video" && aiObsRecommendationEnabled ? "max-w-[1180px]" : "max-w-[1040px]"}`}>
             {pageHeader}
-            {loading || !config ? <section role="status" aria-busy={loading}
+            {loading || !config ? <section role="status" aria-busy={loading} data-loading={loading}
               className="flex items-center gap-3 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card p-5 text-sm text-cs2-text-secondary">
               {loading && <Loader2 className="h-5 w-5 animate-spin text-cs2-accent" aria-hidden />}
               {t(loading ? "app.loadingPage" : "settings.loadConfigFailed")}
@@ -1099,6 +1102,7 @@ export default function SettingsPage() {
             {/* ======================== General ======================== */}
             {activeTab === "general" && <>
                 <DesktopPreferences hidden={hidden} />
+                <WindowsStartupSettings hidden={hidden} />
                 <SettingsGroup
                   title={t("settings.cardSystem")}
                   description={t("settings.cardSystemHint")}
@@ -1118,7 +1122,7 @@ export default function SettingsPage() {
                     description={`${t("settings.labelUpdateRepo")}：pujipurnamaningrum349-netizen/Replay-Atelier`}
                   >
                     <span className="rounded-md border border-cs2-border-subtle bg-cs2-bg-input px-2.5 py-1 font-mono text-xs text-cs2-text-primary">
-                      v{typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? __APP_VERSION__ : "2.8.5-atelier.41"}
+                      {typeof __APP_VERSION__ === "string" && __APP_VERSION__ ? `v${__APP_VERSION__}` : "—"}
                     </span>
                   </SettingsRow>
                   <SettingsRow
@@ -1216,7 +1220,7 @@ export default function SettingsPage() {
                       <SettingsButton variant="ghost" onClick={() => void shell.handleOpenConfigBackupDir()}>
                         {t("playercfg.btnOpenBackupDir")}
                       </SettingsButton>
-                      <SettingsButton iconOnly icon={RefreshCw} aria-label={t("playercfg.btnRefresh")} title={t("playercfg.btnRefresh")} onClick={() => void shell.refreshConfigBackupStatus()} />
+                      <SettingsButton iconOnly icon={RefreshCw} busy={shell.configBackupLoading} disabled={shell.configBackupLoading} aria-label={t("playercfg.btnRefresh")} title={t("playercfg.btnRefresh")} onClick={() => void shell.refreshConfigBackupStatus()} />
                     </>}>
                   {playerConfigLoading ? <SettingsRow label={<span className="inline-flex items-center gap-2 text-cs2-text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin text-cs2-accent" aria-hidden />{t("playercfg.loading")}</span>} /> : playerConfigStatus?.fetch_failed ? <SettingsNote tone="rose" icon={XCircle}>
                       <p className="font-semibold">{t("playercfg.fetchFailTitle")}</p>

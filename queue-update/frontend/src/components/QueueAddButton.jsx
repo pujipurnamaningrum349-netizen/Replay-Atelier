@@ -1,4 +1,7 @@
-import { Check, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { useOptionalAppShell } from "../context/AppShellContext";
+import { useRecordingQueue } from "../stores/recordingQueueStore";
 import { useT } from "../i18n/useT.js";
 
 const SIZES = {
@@ -6,16 +9,53 @@ const SIZES = {
   sm: "h-7 gap-1 px-2.5 text-[11.5px]",
 };
 
+function QueuedActions({ clipUid, label, onRemove, size, className }) {
+  const t = useT();
+  const item = useOptionalAppShell()?.queuedItemsByUid?.get(clipUid);
+  const focus = "rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cs2-accent/60";
+  return (
+    <span className={`inline-flex shrink-0 items-stretch gap-1.5 ${className}`}>
+      <Link
+        to="/queue"
+        data-queued="true"
+        title={t("analysis.queueOpenTitle")}
+        aria-label={t("analysis.queueOpenAria", { label })}
+        onClick={event => {
+          event.stopPropagation();
+          if (item?.id) useRecordingQueue.setState({ focusId: item.id });
+        }}
+        className={`${focus} inline-flex flex-1 items-center justify-center whitespace-nowrap border-transparent bg-cs2-emerald-surface font-semibold text-cs2-emerald-on-surface hover:border-current ${SIZES[size] ?? SIZES.md}`}
+      >
+        {label}
+      </Link>
+      {onRemove && (
+        <button
+          type="button"
+          title={t("analysis.queueRemoveTitle")}
+          aria-label={t("analysis.queueRemoveTitle")}
+          onClick={event => {
+            event.stopPropagation();
+            onRemove();
+          }}
+          className={`${focus} inline-flex shrink-0 items-center justify-center border-transparent bg-cs2-rose-surface text-cs2-rose-on-surface hover:border-current ${size === "sm" ? "w-7" : "w-8"}`}
+        >
+          <X className="h-4 w-4" strokeWidth={2.25} aria-hidden />
+        </button>
+      )}
+    </span>
+  );
+}
+
 /**
  * The single "add to recording queue" control used across the analysis views.
- * Unqueued: "+ <label>". Queued: "✓ <queuedLabel> ×", which removes it again.
+ * Queued clips have a navigation link and a separate remove action.
  *
  * @param {{
  *   queued?: boolean,
+ *   clipUid?: string,
  *   onAdd?: () => void,
  *   onRemove?: () => void,
  *   label?: string,
- *   queuedLabel?: string,
  *   size?: "md" | "sm",
  *   solid?: boolean,
  *   disabled?: boolean,
@@ -25,10 +65,10 @@ const SIZES = {
  */
 export default function QueueAddButton({
   queued = false,
+  clipUid,
   onAdd,
   onRemove,
   label,
-  queuedLabel,
   size = "md",
   solid = false,
   disabled = false,
@@ -39,22 +79,8 @@ export default function QueueAddButton({
   const base = `inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cs2-accent/60 disabled:cursor-not-allowed disabled:opacity-45 ${SIZES[size] ?? SIZES.md}`;
   if (queued) {
     return (
-      <button
-        type="button"
-        data-queued="true"
-        disabled={!onRemove}
-        title={onRemove ? t("analysis.queueRemoveTitle") : undefined}
-        aria-label={onRemove ? t("analysis.queueRemoveAria", { label: queuedLabel ?? t("analysis.queueAdded") }) : undefined}
-        onClick={(event) => {
-          event.stopPropagation();
-          onRemove?.();
-        }}
-        className={`${base} group/queue border-transparent bg-cs2-emerald-surface text-cs2-emerald-on-surface hover:bg-cs2-rose-surface hover:text-cs2-rose-on-surface disabled:opacity-100 ${className}`}
-      >
-        <Check className="h-3.5 w-3.5" aria-hidden />
-        {queuedLabel ?? t("analysis.queueAdded")}
-        {onRemove ? <X className="h-3 w-3 opacity-70" aria-hidden /> : null}
-      </button>
+      <QueuedActions clipUid={clipUid} label={t("analysis.queueAdded")}
+        onRemove={onRemove} size={size} className={className} />
     );
   }
   return (
