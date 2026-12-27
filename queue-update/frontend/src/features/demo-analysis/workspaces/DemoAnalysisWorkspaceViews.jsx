@@ -33,6 +33,7 @@ import PlayerEventsCard from "./overview/PlayerEventsCard";
 import KeyRoundsTimeline from "./overview/KeyRoundsTimeline";
 import { playerIdentityKey } from "../../../utils/playerIdentity.js";
 import { buildPlayerTeamMap, localizeRoundHeadline, rewriteStoredRoundHeadline } from "./overview/overviewUtils";
+import { normalizeWorkspaceTeamOrder, swapTeamKey } from "../../../utils/teamOrder.js";
 
 export function Panel({ title, description, action, children, className = "" }) {
   return (
@@ -84,14 +85,15 @@ function durationText(seconds) {
   return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
 }
 
-function fallbackWorkspace({ players = [], meta = {}, teamAName, teamBName }) {
+function fallbackWorkspace({ players = [], meta = {}, teamAName, teamBName, swapTeams = false }) {
   const pivot = Math.ceil(players.length / 2);
   const stats = players.map((player, index) => {
     const kills = Number(player.kills || 0);
     const deaths = Number(player.deaths || 0);
+    const rawKey = Number(player.team ?? player.team_number) === 3 ? "b" : Number(player.team ?? player.team_number) === 2 ? "a" : index < pivot ? "a" : "b";
     return {
       name: player.name || player.player_name || `Player ${index + 1}`,
-      team_key: Number(player.team ?? player.team_number) === 3 ? "b" : Number(player.team ?? player.team_number) === 2 ? "a" : index < pivot ? "a" : "b",
+      team_key: swapTeams ? swapTeamKey(rawKey) : rawKey,
       kills,
       deaths,
       assists: Number(player.assists || 0),
@@ -118,7 +120,9 @@ function fallbackWorkspace({ players = [], meta = {}, teamAName, teamBName }) {
 
 export function useWorkspaceData(workspace, fallback) {
   return useMemo(() => {
-    const base = workspace?.version ? workspace : fallbackWorkspace(fallback);
+    const base = workspace?.version
+      ? normalizeWorkspaceTeamOrder(workspace)
+      : fallbackWorkspace(fallback);
     let teamAScore = 0;
     let teamBScore = 0;
     const sourceRounds = Array.isArray(base.rounds) ? base.rounds : [];

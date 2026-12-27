@@ -43,6 +43,7 @@ import { useT } from "../../i18n/useT.js";
 import { useLocaleStore } from "../../i18n/localeStore.js";
 import { labelTag } from "../../utils/tagDescriptions.js";
 import { summarizeWeaponKills } from "../../utils/weaponKillCompilations.js";
+import { shouldSwapTeamAB } from "../../utils/teamOrder.js";
 import { playerAppearance, steamIdForPlayer } from "../../utils/playerAppearance.js";
 import { playerIdentityKey } from "../../utils/playerIdentity.js";
 import { ANALYSIS_VIEW_EVENT } from "./state/analysisSession.js";
@@ -50,7 +51,8 @@ import { useWorkspaceNavigationStore } from "../../stores/workspaceNavigationSto
 import { AnalysisFootprintButton, RecentFootprintsStrip } from "../../components/navigation/FootprintsPanel.jsx";
 import { ALL_TAG, AnalysisViewNavigation, DemoSelector, EmptyResult, HighlightWorkspaceToolbar, MatchRailSummary, PAGE_CONTAINER_CLASS, PlayerPicker, firstTeamName, playerName, splitTeams } from "./DemoAnalysisScaffold.jsx";
 
-const CosmeticsView = lazy(() => import("./cosmetics/CosmeticsView"));
+const loadCosmeticsView = () => import("./cosmetics/CosmeticsView");
+const CosmeticsView = lazy(loadCosmeticsView);
 
 function AnalysisMapMaterialControl({ s, t, en }) {
   const [open, setOpen] = useState(false);
@@ -312,22 +314,40 @@ export default function DemoAnalysisPage() {
       ? t("analysis.workspace.batchParsing", { parsed: parsedDemoCount, total: uploadedDemoCount })
       : t("analysis.workspace.batchPending", { n: Math.max(0, uploadedDemoCount - parsedDemoCount) }));
   const meta = s.matchMeta || currentUpload?.match_meta || matches[s.currentMatchIndex]?.match_meta || {};
-  const teams = useMemo(() => splitTeams(s.players), [s.players]);
+  const rawTeams = useMemo(() => splitTeams(s.players), [s.players]);
   const {
     avatars: steamAvatars,
     onlineAssetsEnabled,
   } = useSteamPlayerAvatars(s.players);
-  const teamAName = meta.team_a_name || firstTeamName(teams.a, "Team A");
-  const teamBName = meta.team_b_name || firstTeamName(teams.b, "Team B");
+  const rawTeamAName = meta.team_a_name || firstTeamName(rawTeams.a, "Team A");
+  const rawTeamBName = meta.team_b_name || firstTeamName(rawTeams.b, "Team B");
+  const swapTeams = shouldSwapTeamAB(rawTeamAName, rawTeamBName);
+  const teams = useMemo(
+    () => (swapTeams ? { a: rawTeams.b, b: rawTeams.a } : rawTeams),
+    [rawTeams, swapTeams],
+  );
+  const teamAName = swapTeams ? rawTeamBName : rawTeamAName;
+  const teamBName = swapTeams ? rawTeamAName : rawTeamBName;
+  const normalizedMeta = useMemo(
+    () => (swapTeams ? {
+      ...meta,
+      team_a_name: meta.team_b_name,
+      team_b_name: meta.team_a_name,
+      team_a_score: meta.team_b_score,
+      team_b_score: meta.team_a_score,
+    } : meta),
+    [meta, swapTeams],
+  );
   const workspaceFallback = useMemo(() => ({
     players: s.players,
-    meta,
+    meta: normalizedMeta,
     teamAName,
     teamBName,
-  }), [s.players, meta, teamAName, teamBName]);
+    swapTeams,
+  }), [s.players, normalizedMeta, teamAName, teamBName, swapTeams]);
   const workspace = useWorkspaceData(s.analysisWorkspace, workspaceFallback);
-  const teamAScore = Number(workspace.team_a_score ?? meta.team_a_score ?? 0);
-  const teamBScore = Number(workspace.team_b_score ?? meta.team_b_score ?? 0);
+  const teamAScore = Number(workspace.team_a_score ?? normalizedMeta.team_a_score ?? 0);
+  const teamBScore = Number(workspace.team_b_score ?? normalizedMeta.team_b_score ?? 0);
   const durationMins = Number(workspace.duration_mins ?? meta.duration_mins ?? 0);
   const totalRounds = Number(workspace.summary?.total_rounds ?? workspace.rounds?.length ?? meta.total_rounds ?? 0);
   const parsingCurrent = Boolean(s.parsing || s.parsingByIndex?.[s.currentMatchIndex]);
@@ -341,6 +361,11 @@ export default function DemoAnalysisPage() {
   const activeAnalysisPlayer = (workspace.players || []).find((player) => (
     playerIdentityKey(player) === activePlayer
   ))?.name || activePlayerLabel;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadCosmeticsView(); }, 500);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const currentFootprintEntry = useMemo(() => {
     if (!currentUpload && !s.currentFilename) return null;
@@ -478,7 +503,7 @@ export default function DemoAnalysisPage() {
       <div className="relative isolate flex h-full min-h-0 flex-col overflow-y-auto bg-cs2-bg-page p-5 sm:p-6">
         <LucasWorkshopBackground locale={locale} />
         <div className="mx-auto w-full max-w-5xl space-y-4">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/90 px-4 py-3 backdrop-blur-md"><div><h1 className="text-lg font-black text-cs2-text-primary">{t("analysis.workspace.title")}</h1><p className="mt-1 text-[11px] text-cs2-text-muted">{t("analysis.workspace.uploadHint")}</p></div><div className="flex flex-wrap items-center gap-2"><Link to="/library" className="inline-flex items-center gap-1.5 rounded-md border border-cs2-border bg-cs2-bg-input px-3 py-2 text-[11px] font-semibold text-cs2-text-secondary hover:border-cs2-accent/45 hover:text-cs2-text-primary"><Library className="h-3.5 w-3.5" />{t("analysis.workspace.openLibrary")}</Link></div></div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/[0.97] px-4 py-3"><div><h1 className="text-lg font-black text-cs2-text-primary">{t("analysis.workspace.title")}</h1><p className="mt-1 text-[11px] text-cs2-text-muted">{t("analysis.workspace.uploadHint")}</p></div><div className="flex flex-wrap items-center gap-2"><Link to="/library" className="inline-flex items-center gap-1.5 rounded-md border border-cs2-border bg-cs2-bg-input px-3 py-2 text-[11px] font-semibold text-cs2-text-secondary hover:border-cs2-accent/45 hover:text-cs2-text-primary"><Library className="h-3.5 w-3.5" />{t("analysis.workspace.openLibrary")}</Link></div></div>
           <DemoUpload onUpload={s.handleUpload} loading={Boolean(s.parsing)} loadingText={s.progressText} aiEnabled={Boolean(s.aiMode)} />
           <RecentFootprintsStrip compact />
         </div>
@@ -486,12 +511,12 @@ export default function DemoAnalysisPage() {
     );
   }
 
-  if (!allDemosParsed || analysisGateActive) {
+  if (analysisGateActive) {
     return (
       <div className="relative isolate flex h-full min-h-0 flex-col overflow-y-auto bg-cs2-bg-page p-5 sm:p-6">
         <LucasWorkshopBackground locale={locale} />
         <div className="mx-auto w-full max-w-5xl space-y-4">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/90 px-4 py-3 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/[0.97] px-4 py-3">
             <div>
               <h1 className="text-lg font-black text-cs2-text-primary">{t("analysis.workspace.title")}</h1>
               <p className="mt-1 text-[11px] text-cs2-text-muted">{t("analysis.workspace.waitForAll")}</p>
@@ -511,7 +536,7 @@ export default function DemoAnalysisPage() {
   return (
     <div className="relative isolate flex h-full min-h-0 w-full flex-col overflow-hidden bg-cs2-bg-page text-cs2-text-primary">
       <LucasWorkshopBackground locale={locale} />
-      <header className="relative z-[60] @container/analysishead shrink-0 overflow-visible border-b border-cs2-border-subtle bg-cs2-bg-card/92 py-2.5 min-[1600px]:py-3 backdrop-blur-md">
+      <header className="relative z-[60] @container/analysishead shrink-0 overflow-visible border-b border-cs2-border-subtle bg-cs2-bg-card/[0.97] py-2.5 min-[1600px]:py-3">
         <div className={`${PAGE_CONTAINER_CLASS} flex flex-wrap items-center justify-between gap-3`} data-testid="demo-analysis-header-container">
           <div className="order-[-2] flex min-w-0 items-center gap-3">
             <div className="flex h-8 w-8 min-[1600px]:h-9 min-[1600px]:w-9 shrink-0 items-center justify-center rounded-lg bg-cs2-accent-soft text-cs2-accent"><BarChart3 className="h-4 w-4 min-[1600px]:h-4.5 min-[1600px]:w-4.5" /></div>
@@ -568,6 +593,7 @@ export default function DemoAnalysisPage() {
             <AnalysisViewNavigation activeTab={activeTab} onSelectTab={selectAnalysisTab} />
             <div className="analysis-center-surface flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="analysis-view-content-card">
               <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] p-3">
+              <div key={activeTab} className="ra-tab-enter min-h-full">
               {activeTab === "highlights" && (
                 <div className="space-y-3">
                   {!s.currentParsed ? <EmptyResult parsing={parsingCurrent} onAnalyze={() => void s.handleParse()} disabled={!canAnalyze} /> : !selectedPlayer ? (
@@ -688,7 +714,7 @@ export default function DemoAnalysisPage() {
               )}
 
               {activeTab === "cosmetics" && (
-                <Suspense fallback={<div className="flex min-h-full items-center justify-center" aria-label={t("app.loadingPage")}><Loader2 className="h-7 w-7 animate-spin text-cs2-orange" /></div>}>
+                <Suspense fallback={<div className="delayed-feedback flex min-h-full items-center justify-center" aria-label={t("app.loadingPage")}><Loader2 className="h-7 w-7 animate-spin text-cs2-orange" /></div>}>
                   <CosmeticsView
                     key={`${currentUpload?.id ?? "no-id"}:${currentUpload?.path || s.currentMatchIndex}`}
                     workspace={workspace}
@@ -702,6 +728,7 @@ export default function DemoAnalysisPage() {
               )}
 
               {activeTab === "economy" && <EconomyView data={workspace} onOpenRound={openRound} />}
+              </div>
               </div>
               {showDockedActionBar ? (
                 <ActionBar

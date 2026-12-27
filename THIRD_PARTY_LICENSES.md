@@ -5,15 +5,16 @@
 ## Upstream & Referenced Repositories
 
 - **CS2 Insight Agent** (`https://github.com/DrEAmSs59/CS2-insight-agent`)
-  - 借鉴/基于公开版核心（commit `2376ab611f57aff84d2799c7f657d04707495b4e`）及官方 Free 2.8.5 运行时与五个公开 Demo 工具。
+  - 借鉴/基于公开版核心（commit `2376ab611f57aff84d2799c7f657d04707495b4e`）及官方 Free 2.8.5 运行时与五个公开 Demo 工具，并在地图天气不兼容回退机制中参考 V2.8.8（`3992adaa` / `18cc9ac0`）的原版录制回退契约。
+  - 本次独立实现参考 V2.8.9（44810cf9）公开行为，保留上游署名。
   - 原项目采用 **PolyForm Noncommercial 1.0.0**（<https://polyformproject.org/licenses/noncommercial/1.0.0>）。
   - Required Notice: `Copyright (c) 2026 DrEAmSs59` — For commercial licensing inquiries, please contact: `dreamss29_@outlook.com`
 - **HLAE (Half-Life Advanced Effects)** (`https://github.com/advancedfx/advancedfx`)
-  - 用于自动化离线回放录制，随包工具及许可证位于 `tools/HLAE/`。
+  - 当前随包版本 **2.194.0**（内含 `AfxHookSource2 0.43.0`、`AfxHookSource 1.136.1`、`AfxHookGoldSrc 2.26.1`），用于自动化离线回放录制，随包工具及许可证位于 `tools/HLAE/` 与 `tools/HLAE/LICENSES/`。
 - **Source 2 Viewer CLI 21.2** (`https://github.com/ValveResourceFormat/ValveResourceFormat`)
   - 用于读取本机 CS2 模型资源，许可证位于 `tools/source2viewer/`。
-- **FFmpeg & ffprobe** (`https://github.com/BtbN/FFmpeg-Builds`)
-  - 来自 BtbN 9.0.2 构建，用于视频编码与天气后期合成，许可证位于 `media/LICENSE.txt`。
+- **FFmpeg & ffprobe** (`https://github.com/FFmpeg-Builds/FFmpeg-Builds`)
+  - 来自 FFmpeg-Builds **`n9.1-60-g6e8d120833-win64-gpl-9.1`**（2026-12-25 构建，GPL-3.0），用于视频编码与天气后期合成，许可证位于 `media/LICENSE.txt`。
 - **Three.js 0.187.0** (`https://github.com/mrdoob/three.js`)
   - MIT License，用于 3D 检视器，许可证位于 `atelier/vendor/LICENSE`。
 - **Python Build Standalone / 便携 Python 3.12**
@@ -64,7 +65,7 @@
 ## Bundled / optional Windows runtime pieces
 
 - **CPython Windows runtime** (installer and portable zip): sourced from the Astral `python-build-standalone` project (`install_only` tarball), Python Software Foundation license. See `packaging/windows/python-runtime.json` for the pinned URL.
-- **FFmpeg & ffprobe** are bundled in `media/bin/` in the Replay Atelier Windows installer (from BtbN 9.0.2 builds; license at `media/LICENSE.txt`). FFmpeg is a trademark of the FFmpeg project.
+- **FFmpeg & ffprobe** are bundled in `media/bin/` in the Replay Atelier Windows installer (from FFmpeg-Builds `n9.1-60-g6e8d120833-win64-gpl-9.1` builds; license at `media/LICENSE.txt`). FFmpeg is a trademark of the FFmpeg project.
 
 ## External FrameMeld runtime
 

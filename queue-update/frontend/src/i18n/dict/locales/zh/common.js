@@ -90,7 +90,7 @@ export default {
   "dock.resizeBetween": "调整{left}与{right}的宽度",
   "actionbar.selectedOf": "/ {total} 个常规片段已选中",
   "actionbar.selectAll": "全选",
-  "actionbar.deselect": "取消",
+  "actionbar.deselect": "清空",
   "actionbar.currentPlayerScope": "当前：{player}",
   "actionbar.addCurrentPlayerHighlights": "{player} 的全部高光入队",
   "actionbar.addCurrentPlayerFails": "{player} 的全部下饭入队",

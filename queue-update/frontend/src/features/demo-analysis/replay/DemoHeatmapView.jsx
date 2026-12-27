@@ -515,7 +515,7 @@ export default function DemoHeatmapView({
             <Segmented
               size="sm"
               ariaLabel={t("analysis.heatmap.floorGroup")}
-              className="absolute left-3 top-3 z-10 !bg-cs2-bg-card/95 backdrop-blur-sm"
+              className="absolute left-3 top-3 z-10 !bg-cs2-bg-card/95"
               value={mapLayer}
               onChange={setMapLayer}
               options={[
@@ -525,7 +525,7 @@ export default function DemoHeatmapView({
             />
           )}
           {loadState.status === "loading" && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/65 text-center backdrop-blur-[2px]">
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/65 text-center">
               <Loader2 className="h-7 w-7 animate-spin text-cs2-accent" />
               <div>
                 <p className="text-[13px] font-semibold text-white">{t("analysis.heatmap.aggregating")}</p>

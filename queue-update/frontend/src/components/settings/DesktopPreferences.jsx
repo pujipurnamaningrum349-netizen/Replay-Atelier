@@ -6,8 +6,8 @@ import { Segmented, SettingsGroup, SettingsRow } from "../../pages/settings/Sett
 
 const key = "atelier.player.v1";
 function initialPlayer() {
-  try { return localStorage.getItem(key) === "system" ? "system" : "builtin"; }
-  catch { return "builtin"; }
+  try { return localStorage.getItem(key) === "builtin" ? "builtin" : "system"; }
+  catch { return "system"; }
 }
 
 export const usePlayerPreference = create(set => ({
@@ -24,15 +24,15 @@ export function PlayerChoice({ compact = false }) {
   const en = useLocaleStore(s => s.effectiveLocale) === "en";
   const { player, choose } = usePlayerPreference();
   const options = [
-    { value: "builtin", label: en ? "Built-in player" : "内置播放器" },
     { value: "system", label: en ? "System default" : "系统默认播放器" },
+    { value: "builtin", label: en ? "Built-in player" : "内置播放器" },
   ];
   const label = en ? "Video player" : "视频播放器";
   if (compact) return (
     <div className="flex items-center gap-2">
       <span className="text-cs2-text-muted">{en ? "Player" : "播放器"}</span>
       <Segmented ariaLabel={label} value={player} onChange={choose}
-        options={[{value:"builtin",label:en?"Built-in":"内置"},{value:"system",label:en?"System":"系统默认"}]}/>
+        options={[{value:"system",label:en?"System":"系统默认"},{value:"builtin",label:en?"Built-in":"内置"}]}/>
     </div>
   );
   return <Segmented ariaLabel={label} value={player} onChange={choose} options={options} />;

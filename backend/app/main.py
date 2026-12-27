@@ -29,7 +29,7 @@ from .gsi_ready import (
     install_gsi_access_log_filter,
 )
 from .update_info import resolve_local_version_info
-from .replay_atelier import STUDIO_ASSETS, router as atelier_router, stop_render_jobs
+from .replay_atelier import router as atelier_router, stop_render_jobs
 from .runtime_session import runtime_session_state
 from .app_state import application_state
 from .video_export_log import configure_video_export_logging
@@ -162,6 +162,10 @@ async def lifespan(_: FastAPI):
             watcher = application_state.demo_watcher
             await watcher.start()
             await resume_watched_downloads()
+            # 启动后留出缓冲时间让界面先秒开，再在后台低优先级预解析最近未分析的 Demo。
+            await asyncio.sleep(8.0)
+            from .features.demo_analysis.auto_preparse import schedule_unanalyzed_library_demos
+            await schedule_unanalyzed_library_demos(limit=5)
 
         watch_task = asyncio.create_task(initialize_demo_watch())
     from .pov_hud_manager import try_restore_stale_pov_on_startup
@@ -195,6 +199,8 @@ async def lifespan(_: FastAPI):
                 await asyncio.gather(watch_task, return_exceptions=True)
             if application_state.demo_watcher is not None:
                 await application_state.demo_watcher.stop(cancel_imports=True)
+            from .features.demo_analysis.auto_preparse import stop_demo_auto_analysis
+            await stop_demo_auto_analysis()
             await replay_cache_index_task
         except Exception:
             logger.exception("Application shutdown cleanup failed")
@@ -224,19 +230,10 @@ app.include_router(config_backup_router)
 app.include_router(gsi_router)
 app.include_router(game_resources_router)
 
+# 保留 /atelier/api/* 后端接口供 HLAE 内录 WebSocket 完成回调与启动器健康检查使用；不再挂载旧版 /atelier/ 页面。
 app.include_router(atelier_router)
 from .workshop_component import router as workshop_component_router
 app.include_router(workshop_component_router)
-if STUDIO_ASSETS.is_dir():
-    app.mount("/atelier/static", StaticFiles(directory=str(STUDIO_ASSETS)), name="replay-atelier")
-
-    @app.middleware("http")
-    async def _atelier_static_cache(request: Request, call_next):
-        response = await call_next(request)
-        path = request.url.path
-        if path.startswith("/atelier/static/") and not path.startswith("/atelier/static/vendor/"):
-            response.headers["Cache-Control"] = "no-store"
-        return response
 
 app.add_middleware(
     CORSMiddleware,

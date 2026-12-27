@@ -4,7 +4,7 @@ import { create } from "zustand";
 const key = "atelier.recording.preferences.v1";
 const defaults = {
   quickVoice: true, quickXray: true, quickOverhead: false, quickTopHud: true, quickChat: true, quickInput: false, quickStats: false, quickCount: false, quickFps: false,
-  background: true, fullBackground: false, autoNext: true, showFps: false, results: "auto", grouping: "auto",
+  background: true, fullBackground: false, autoNext: false, autoNextExplicit: false, showFps: false, results: "auto", grouping: "auto",
   sound: "bell", volume: 45, soundWhen: "always", desktop: true,
   autoConnect: true, autoCalibrate: true, closeVideoFirst: true,
   recordAgainDeleteOld: "ask", showRecordAgainHint: true,
@@ -43,6 +43,9 @@ function read() {
     }
     // Previous versions stored mute under "when". Keep those users muted.
     if (stored.soundWhen === "never") values.sound = "none";
+    // 旧版本默认开启 autoNext，容易在用户录制中途往队列加新片段时误触发自动开录。
+    // 仅当用户曾显式切换过该开关（autoNextExplicit === true）时保留开启状态。
+    if (stored.autoNext === true && stored.autoNextExplicit !== true) values.autoNext = false;
   } catch { /* New or unavailable profile */ }
   return values;
 }
@@ -52,7 +55,7 @@ export const useRecordingPreferences = create(set => ({
   update: (name, value, label) => set(state => {
     if (state[name] === value) return state;
     if ((name === "sound" && value !== state.sound) || (name === "volume" && value === 0)) stopChime();
-    const next = { ...state, [name]: value };
+    const next = { ...state, [name]: value, ...(name === "autoNext" ? { autoNextExplicit: true } : {}) };
     let result = "saved";
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { result = "session"; }
     reportSetting(label || ["录制偏好", "Recording preferences"], result);

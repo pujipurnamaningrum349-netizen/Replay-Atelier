@@ -232,7 +232,7 @@ export const useRecordingQueue = create((set, get) => ({
     });
     const queue = get().queue;
     const added = distinctQueueItems(normalized, [...queue, ...active], queueSourceKey);
-    if (added.length) set({ queue: [...queue, ...added] });
+    if (added.length) set({ queue: [...queue, ...added], focusId: added[added.length - 1].id });
     return added.length;
   },
 

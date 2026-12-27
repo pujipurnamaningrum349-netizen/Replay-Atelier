@@ -178,44 +178,9 @@ def is_cs2_running() -> bool:
         return bool(find_cs2_hwnd())
     if find_cs2_hwnd():
         return True
-    try:
-        cp = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq cs2.exe", "/NH"],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=5,
-        )
-        if "cs2.exe" in (cp.stdout or "").lower():
-            return True
-    except Exception as e:  # noqa: BLE001
-        logger.debug("Could not query cs2.exe via tasklist: %s", e)
-
-    try:
-        cp = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                "if (Get-Process -Name cs2 -ErrorAction SilentlyContinue) { 'cs2' }",
-            ],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=5,
-        )
-        return "cs2" in (cp.stdout or "").lower()
-    except Exception as e:  # noqa: BLE001
-        logger.debug("Could not query cs2.exe via PowerShell: %s", e)
-        return False
+    # 优先使用 Win32 Toolhelp32 快照（约 10ms，零子进程开销），
+    # 避免每次检查都启动 tasklist 和 PowerShell 造成数秒卡顿。
+    return bool(list_process_pids_windows("cs2.exe"))
 
 
 def list_process_pids_windows(image_name: str) -> set[int]:

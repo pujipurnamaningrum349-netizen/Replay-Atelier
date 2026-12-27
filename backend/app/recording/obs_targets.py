@@ -31,6 +31,40 @@ def _columns(value):
     return value.to_dict(orient="list") if hasattr(value, "to_dict") else value
 
 
+def _resolve_legacy_names(parser, targets, snapshots):
+    """Correlate historical names with accounts only for old name-only cuts."""
+    if all(t["steamid64"] for t in targets):
+        return targets
+    accounts = defaultdict(set)
+
+    def remember(name, sid):
+        key = str(name or "").strip().casefold()
+        value = str(sid or "")
+        if key and value.isdigit() and len(value) == 17 and value.startswith("7656"):
+            accounts[key].add(value)
+
+    for rows in snapshots.values():
+        for row in rows:
+            remember(row.get("name"), row.get("steamid"))
+    if hasattr(parser, "parse_event"):
+        try:
+            events = _columns(parser.parse_event("player_changename"))
+        except (ValueError, RuntimeError, KeyError):
+            events = {}
+        for key in ("oldname", "newname", "user_name"):
+            for name, sid in zip(events.get(key, []), events.get("user_steamid", [])):
+                remember(name, sid)
+    result = []
+    for target in targets:
+        ids = accounts.get((target["name"] or "").strip().casefold(), set())
+        if not target["steamid64"] and len(ids) > 1:
+            raise ValueError(f"OBS 玩家 {target['name']} 重名，请指定 SteamID")
+        if not target["steamid64"] and ids:
+            target = dict(target, steamid64=next(iter(ids)))
+        result.append(target)
+    return result
+
+
 def resolve_obs_targets(demo_path: str, targets: list[dict], *, parser=None, takeover_reader=None) -> list[dict]:
     """Worker entry point: batch both prepare/start snapshots for one Demo."""
     from demoparser2 import DemoParser
@@ -47,6 +81,8 @@ def resolve_obs_targets(demo_path: str, targets: list[dict], *, parser=None, tak
     by_tick = defaultdict(list)
     for i, tick in enumerate(columns.get("tick", [])):
         by_tick[int(tick)].append({key: values[i] for key, values in columns.items()})
+
+    targets = _resolve_legacy_names(parser, targets, by_tick)
 
     # OBS retains its own death/observer behavior. A BOT takeover requires the
     # separate verified body timeline; do not silently treat it as a normal cut.
@@ -146,7 +182,7 @@ def resolve_obs_targets(demo_path: str, targets: list[dict], *, parser=None, tak
             raise ValueError(f"OBS 玩家 {label} 缺少可供 GSI 核验的 SteamID，无法确认录制视角。")
         # If the player is absent/dead in preroll, or reconnects into a different
         # controller, prepare at the verified start instead of selecting a neighbor.
-        actual_seek = seek_tick if start_tick == target["start_tick"] and seek and seek[0] == start[0] else start_tick
+        actual_seek = seek_tick if start_tick == target["start_tick"] and seek == start and str(seek_row.get("steamid")) == steamid else start_tick
         resolved.append({"slot": start[0], "pawn": start[1],
                          "steamid64": steamid, "start_tick": start_tick, "seek_tick": actual_seek})
     return resolved

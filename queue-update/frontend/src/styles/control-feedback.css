@@ -36,6 +36,22 @@ button[aria-busy="true"]:not(:has(> svg)) {
 @media (prefers-reduced-motion: reduce) {
   .delayed-feedback, section[role="status"][data-loading="true"] { animation-duration: 1ms; }
   button > .animate-spin { animation: none; }
+  .ra-page-enter, .ra-tab-enter { animation: none; }
+}
+/* Smooth page/tab switches: keep opacity high so switching never flashes blank or dark. */
+@keyframes ra-page-enter {
+  from { opacity: 0.94; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes ra-tab-enter {
+  from { opacity: 0.95; transform: translate3d(0, 2px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.ra-page-enter {
+  animation: ra-page-enter 130ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ra-tab-enter {
+  animation: ra-tab-enter 110ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 /* Keep status lights steady. Leave progress bars, playback and the launch timeline intact. */
 #root :is(.animate-pulse, .motion-safe\:animate-pulse) { animation: none; }

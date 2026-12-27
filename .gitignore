@@ -23,6 +23,11 @@ __pycache__/
 queue-update/*
 !queue-update/tray/
 !queue-update/frontend/
+!queue-update/backend/
+queue-update/backend/**
+!queue-update/backend/**/
+!queue-update/backend/app/features/lite_cut/contracts/lite_cut_effect_contract.json
+!queue-update/backend/app/features/lite_cut/contracts/lite_cut_project_contract.json
 queue-update/tray/qa-*/
 queue-update/tray/before/
 queue-update/tray/*.exe

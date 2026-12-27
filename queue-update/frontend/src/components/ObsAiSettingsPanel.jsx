@@ -179,7 +179,7 @@ function ConnectionDialog({
       : "自动打开并连接 OBS";
 
   return (
-    <WorkspaceLayer className="z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="obs-connection-title">
+    <WorkspaceLayer className="z-[90] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="obs-connection-title">
       <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-cs2-accent/35 bg-cs2-bg-card shadow-2xl shadow-black/50">
         <div className="border-b border-cs2-border bg-[radial-gradient(circle_at_top_right,rgba(224,127,10,0.18),transparent_48%)] p-5">
           <div className="flex items-start justify-between gap-4">

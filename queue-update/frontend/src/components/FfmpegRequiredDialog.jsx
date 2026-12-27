@@ -20,7 +20,7 @@ export default function FfmpegRequiredDialog({ title, subtitle, message, onGoSet
   const t = useT();
   return (
     <WorkspaceLayer
-      className="z-[130] flex items-center justify-center bg-black/70 px-4 py-6 backdrop-blur-sm"
+      className="z-[130] flex items-center justify-center bg-black/70 px-4 py-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ffmpeg-required-title"

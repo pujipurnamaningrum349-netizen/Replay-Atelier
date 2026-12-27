@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import API from "../api/api";
-import { useRoundCompilationPlans } from "./useRoundCompilationPlans";
+import { resetRoundCompilationPlanCache, useRoundCompilationPlans } from "./useRoundCompilationPlans";
 import { buildRecordingQueueRequestsFromQueue } from "../utils/recordingBatch";
 
 vi.mock("../api/api", () => ({ default: { post: vi.fn() } }));
@@ -13,7 +13,10 @@ const item = {
   ] },
 };
 const plan = { active_segments: [{ round: 1, start_tick: 6208, end_tick: 12928 }], estimated_duration_sec: 105 };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  resetRoundCompilationPlanCache();
+  vi.clearAllMocks();
+});
 
 test.each([
   ["all_kills", { victim_pov: true, group_victim_replays: true }],

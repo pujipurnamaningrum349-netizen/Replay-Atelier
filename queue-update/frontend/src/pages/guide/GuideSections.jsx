@@ -1,7 +1,7 @@
 import { isAtelierBuild } from "../../utils/atelierBuild";
 import { useWorkshopComponent } from "../../hooks/useWorkshopComponent.js";
 import { useLocaleStore } from "../../i18n/localeStore.js";
-import { Gem, Film, ListVideo, Scissors, ChartNoAxesCombined } from "lucide-react";
+import { Gem, Film, ListVideo, Scissors, ChartNoAxesCombined, Eye, CloudRain, Layers3, Sparkles, Tag, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import API from "../../api/api";
@@ -213,6 +213,132 @@ function QuickStart() {
   </section>;
 }
 
+// ─── Feature highlights (hidden gems for new users) ─────────────
+
+function FeatureHighlights() {
+  const installed = useWorkshopComponent();
+  const en = useLocaleStore(s => s.effectiveLocale) === "en";
+  const items = [
+    {
+      to: "/params",
+      icon: Eye,
+      tag: en ? "Recommended" : "必看亮点",
+      title: en ? "Normal POV mode (Experimental)" : "把观战画面变成平常的 POV",
+      desc: en
+        ? "Open Recording Params → Experimental features and enable POV to switch demo replay HUD into a clean first-person view with optional team/enemy voice, keystroke HUD, and auto-restore after exit."
+        : "在「录制参数配置 → 实验性功能」里开启 POV 模式，可把 Demo 观战界面变成接近平常自己打游戏的第一人称 POV（更清爽的 HUD、可选队友/敌人/静音语音、键鼠按键显示等），录完会自动还原游戏文件。",
+      action: en ? "Configure POV" : "去开启 POV",
+      featured: true,
+    },
+    {
+      to: "/queue",
+      icon: CloudRain,
+      tag: en ? "Atmosphere" : "氛围画面",
+      title: en ? "Skybox, waxed floors & rain" : "天空盒、打蜡反光与下雨效果",
+      desc: en
+        ? "In the recording queue bottom bar or Recording Params, swap the skybox or switch map appearance between default, waxed reflections, and rain."
+        : "在录制队列底部快捷栏或参数页，可一键切换地图材质（原版 / 打蜡 / 下雨）和替换天空盒，让高光成片更有氛围感。",
+      action: en ? "Open queue" : "去队列体验",
+    },
+    {
+      to: "/queue",
+      icon: Layers3,
+      tag: en ? "Editing" : "连录与拼接",
+      title: en ? "Smart merge, cross-demo stitch & free record" : "同局融合、跨局拼接与自由录制",
+      desc: en
+        ? "Merge multiple same-match kills into one continuous video, stitch clips across different demos into a single MP4, or pick any exact tick range with Free Recording."
+        : "同局多条击杀可一键「同局融合」成一条视频，不同 Demo 也能「跨局拼接」成 1 个 MP4；想手动挑任意区间，点队列右上角「自由录制」。",
+      action: en ? "Try in queue" : "去录制队列",
+    },
+    {
+      to: "/queue",
+      icon: Sparkles,
+      tag: en ? "Perspectives" : "多视角与微调",
+      title: en ? "Enemy POV replay, X-ray split & kill toggles" : "回看视角、X 光双录与单杀留白",
+      desc: en
+        ? "Select any queued clip to toggle individual kills, switch smart merge/split/continuous modes, adjust per-segment pre/post padding, add victim/killer replays, or compare with/without X-ray."
+        : "点选队列里的片段，可勾选要录的击杀、切换「智能合并 / 全部分开 / 全部连录」、点击编号单独调留白，还能开启受害者/击杀者视角回看和 X 光双录对比。",
+      action: en ? "Open queue" : "去调整片段",
+    },
+    {
+      to: "/generated-media",
+      icon: Tag,
+      tag: en ? "Library" : "素材整理",
+      title: en ? "Custom names & jump-to-kill" : "素材改名置顶与一键定位击杀",
+      desc: en
+        ? "Rename clips in Generated media so your custom title appears front and center. Expand Details to jump straight to any kill timestamp, or re-record with one click."
+        : "在「已生成的素材」点「命名 / 分类」改成好记的名字后，自定义标题会直接放在最显眼位置；展开「详情」还能一键跳到每个击杀发生的时间点，或点击「重新录制」回炉调整。",
+      action: en ? "Open media" : "查看已生成素材",
+    },
+    installed
+      ? {
+          to: "/cosmetics-workshop",
+          icon: Gem,
+          tag: en ? "Skins" : "饰品搭配",
+          title: en ? "Cosmetics workshop" : "饰品工坊自由搭配",
+          desc: en
+            ? "Browse knives, gloves, and weapon skins and save reusable loadout schemes for your demo recordings."
+            : "在「饰品工坊」浏览刀具、手套和枪皮并保存搭配方案，轻松打造专属高光画面。",
+          action: en ? "Open workshop" : "打开饰品工坊",
+        }
+      : {
+          to: "/library",
+          icon: Zap,
+          tag: en ? "Speed" : "更顺手",
+          title: en ? "Background pre-analysis & safe queue" : "后台自动预分析与录制中选片",
+          desc: en
+            ? "Demos are pre-analyzed in the background so recording launches faster. While recording, you can keep adding clips without auto-starting them, inspect active items, or interrupt anytime."
+            : "Demo 导入或打开后会在后台自动做兼容性预分析，点录制更快拉起游戏；录制中也可继续选片入队（默认不自动抢录），左侧分「正在录制」和「队列中」随时查看详情或中断。",
+          action: en ? "Open library" : "去 Demo 库",
+        },
+  ];
+
+  return (
+    <section>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="!mb-0">{en ? "Helpful features you might miss" : "容易错过的实用功能"}</h2>
+        <span className="text-xs text-cs2-text-muted">
+          {en ? "Quick tips to get more out of Replay Atelier" : "刚开始用？这些隐藏功能能让成片效果和效率直接上一个台阶"}
+        </span>
+      </div>
+      <div className="guide-highlights">
+        {items.map(({ to, icon: Icon, tag, title, desc, action, featured }) => (
+          <Link
+            key={title}
+            to={to}
+            className={
+              "group flex min-w-0 flex-col gap-2 rounded-xl border p-4 transition-colors " +
+              (featured
+                ? "border-cs2-accent/40 bg-cs2-accent-soft/50 hover:border-cs2-accent"
+                : "border-cs2-border-subtle bg-cs2-bg-card hover:border-cs2-accent/40")
+            }
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg " +
+                  (featured ? "bg-cs2-accent text-white" : "bg-cs2-accent-soft text-cs2-accent")
+                }
+              >
+                <Icon className="h-4 w-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-cs2-text-primary">{title}</span>
+              <span className="shrink-0 rounded bg-cs2-bg-input px-1.5 py-0.5 text-[10.5px] font-medium text-cs2-text-secondary">
+                {tag}
+              </span>
+            </div>
+            <p className="flex-1 text-xs leading-5 text-cs2-text-secondary">{desc}</p>
+            <span className="inline-flex items-center gap-1 self-start text-xs font-semibold text-cs2-accent group-hover:underline">
+              {action}
+              <ArrowRight size={13} aria-hidden />
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ─── Feature nav cards ──────────────────────────────────────────
 
 function FeatureCards() {
@@ -269,6 +395,7 @@ function FaqAccordion() {
     ["Do I need OBS?", "No. Choose HLAE in the queue. Only OBS mode requires a connection to OBS."],
     ["Where do I start?", "Import a demo, select a player and add clips to the queue. Close any running CS2 session before starting."],
     ["Where are the videos?", "Open Generated media. Check the output folder and free space if a video is missing."],
+    ["How do I make footage look like a normal POV?", "Go to Recording Params → Experimental features and turn on POV mode. Demo spectator chrome is replaced with a cleaner first-person view, and original game files are restored after recording."],
     ["How do I stretch 4:3 footage?", "HLAE stretches 4:3 frames to 16:9 automatically. The 4:3 option forces 1440 × 1080 playback."],
     ["How can I remove the workshop?", "Go to Settings → General → Optional components. Uninstalling keeps your schemes and offline installer."],
     ["Why does stopping take time?", "The game must finish closing and player settings must be restored before the next recording."]
@@ -276,6 +403,7 @@ function FaqAccordion() {
     ["第一次录制需要安装 OBS 吗？", "不需要。打开录制队列，选择内置 HLAE 即可。只有主动切换到 OBS 时才需要连接 OBS。"],
     ["怎样录制第一段视频？", "把 Demo 导入 Demo 库，解析后选择玩家和片段，加入录制队列。保持 Steam 登录，先退出正在运行的 CS2，再点击开始录制。"],
     ["录好的视频在哪里？", "打开「已生成的素材」预览成片或打开保存位置。若录制失败，先检查临时盘空间和输出目录的写入权限。"],
+    ["怎么把录出来的画面变成平常的 POV 视角？", "进入「录制参数配置 → 实验性功能」勾选 POV 模式，即可把 Demo 观战界面切换为更接近平常游玩的清爽第一人称视角（支持语音、键鼠按键 HUD 等），录制结束后会自动还原游戏文件。"],
     ["本地是 4∶3，怎样导出拉伸画面？", "HLAE 选择「按录制设置」会把实际的 4∶3 画面横向拉到 16∶9。选择「4:3 拉伸」则固定使用 1440 × 1080 回放。"],
     ["怎样单独卸载或恢复饰品工坊？", "进入「设置 → 通用 → 可选组件」，点击「卸载饰品工坊」。保存的方案和离线安装包会保留，可在同一位置重新安装。"],
     ["停止录制后为什么还需要等待？", "程序会中止当前任务，等待游戏退出并还原玩家配置。请等还原结束后再开始下一次录制。"]
@@ -315,4 +443,4 @@ function FaqAccordion() {
   );
 }
 
-export { FaqAccordion, FeatureCards, QuickStart, SetupChecklist };
+export { FaqAccordion, FeatureCards, FeatureHighlights, QuickStart, SetupChecklist };

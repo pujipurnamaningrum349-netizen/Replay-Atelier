@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import MontageWorkbenchDrawer from "./MontageWorkbenchDrawer.jsx";
+import MontageWorkbenchDrawer, { resetMontageWorkbenchCache } from "./MontageWorkbenchDrawer.jsx";
+import { resetFfmpegGateCache } from "../utils/ffmpegGateCache.js";
 import { useMontageStore } from "../stores/montageStore.js";
 
 const mocks = vi.hoisted(() => ({
@@ -67,6 +68,8 @@ vi.mock("./montage/MontageWorkbenchPanels", () => ({
 
 describe("MontageWorkbenchDrawer", () => {
   beforeEach(() => {
+    resetFfmpegGateCache();
+    resetMontageWorkbenchCache();
     useMontageStore.setState(useMontageStore.getInitialState(), true);
     mocks.get.mockReset();
     mocks.post.mockReset();

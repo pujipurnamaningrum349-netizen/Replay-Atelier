@@ -1,5 +1,7 @@
 import logging
+import os
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from ..demo_playback_compat import read_demo_end_tick
@@ -38,6 +40,17 @@ class NormalizedRequest:
     warnings: list[str]
 
 
+@lru_cache(maxsize=256)
+def _cached_demo_end_tick(resolved_key: str, size: int, mtime_ns: int, raw_path: str) -> int:
+    return read_demo_end_tick(Path(raw_path))
+
+
+def _read_demo_end_tick_cached(demo_path: Path) -> int:
+    stat = demo_path.stat()
+    resolved_key = os.path.normcase(str(demo_path.resolve()))
+    return _cached_demo_end_tick(resolved_key, int(stat.st_size), int(stat.st_mtime_ns), str(demo_path))
+
+
 def normalize(dto: RecordingRequestDTO) -> NormalizedRequest:
     warnings = []
 
@@ -49,7 +62,7 @@ def normalize(dto: RecordingRequestDTO) -> NormalizedRequest:
     demo_path = Path(demo.demo_path)
     if demo_path.is_file():
         try:
-            actual_demo_end_tick = read_demo_end_tick(demo_path)
+            actual_demo_end_tick = _read_demo_end_tick_cached(demo_path)
         except (OSError, ValueError) as exc:
             raise NormalizationError(
                 f"could not determine demo EOF for {demo_path}: {exc}"

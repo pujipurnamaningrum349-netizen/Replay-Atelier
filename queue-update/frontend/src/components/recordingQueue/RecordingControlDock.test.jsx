@@ -41,8 +41,8 @@ describe("RecordingControlDock", () => {
     expect(dock.className).toContain("w-full");
     expect(dock.className).toContain("rounded-lg");
     expect(dock.className).toContain("border-cs2-border-subtle");
-    expect(dock.className).toContain("bg-cs2-bg-card/90");
-    expect(dock.className).toContain("backdrop-blur-md");
+    expect(dock.className).toContain("bg-cs2-bg-card/95");
+    expect(dock.className).not.toContain("backdrop-blur-md");
     for (const tray of [statusTray, actionTray]) {
       expect(tray.className).not.toContain("rounded-lg");
       expect(tray.className).not.toContain("border-cs2-border");
@@ -74,6 +74,8 @@ describe("RecordingControlDock", () => {
 
     expect(screen.getByText("queue.dockStatusRecording")).toBeTruthy();
     expect(screen.getByText("queue.dockStatusReady")).toBeTruthy();
+    const startBtn = screen.getByRole("button", { name: "queue.btnStartRecording" });
+    expect(startBtn.disabled).toBe(false);
   });
 
   it("shows Steam offline warning instead of Ready when steamRunning is false", () => {

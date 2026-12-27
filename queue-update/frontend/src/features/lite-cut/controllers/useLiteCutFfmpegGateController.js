@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { liteCutClient } from "../api/liteCutClient.js";
 import { ffmpegGateSubtitle } from "../../../utils/ffmpegGateMessages.js";
+import { getCachedFfmpegGate, setCachedFfmpegGate } from "../../../utils/ffmpegGateCache.js";
 
 const FFMPEG_GATE_IDLE = {
   loading: true,
@@ -17,14 +18,14 @@ export function useLiteCutFfmpegGateController({
   patchOutput,
   t,
 }) {
-  const [ffmpegGate, setFfmpegGate] = useState(FFMPEG_GATE_IDLE);
+  const [ffmpegGate, setFfmpegGate] = useState(() => getCachedFfmpegGate() || FFMPEG_GATE_IDLE);
 
-  const checkFfmpegGate = useCallback(async ({ showLoading = true } = {}) => {
+  const checkFfmpegGate = useCallback(async ({ showLoading = !getCachedFfmpegGate() } = {}) => {
     if (showLoading) setFfmpegGate((previous) => ({ ...previous, loading: true }));
     try {
       const data = await liteCutClient.checkFfmpeg();
       if (data?.ok) {
-        setFfmpegGate({
+        const nextGate = {
           loading: false,
           blocked: false,
           subtitle: "",
@@ -32,24 +33,30 @@ export function useLiteCutFfmpegGateController({
           framemeldAvailable: data?.framemeld_available === true,
           sharpenAvailable: data?.framemeld_sharpen_available === true,
           legacySharpen: data?.framemeld_legacy_sharpen === true,
-        });
+        };
+        setCachedFfmpegGate(nextGate);
+        setFfmpegGate(nextGate);
         return;
       }
-      setFfmpegGate({
+      const blockedGate = {
         loading: false,
         blocked: true,
         subtitle: ffmpegGateSubtitle(data?.reason, t),
         message: t("liteCut.ffmpegGateDefaultMessage"),
         framemeldAvailable: false,
-      });
+      };
+      setCachedFfmpegGate(null);
+      setFfmpegGate(blockedGate);
     } catch {
-      setFfmpegGate({
+      const errorGate = {
         loading: false,
         blocked: true,
         subtitle: t("montage.ffmpegGateDetectFail"),
         message: t("montage.ffmpegGateConnectFail"),
         framemeldAvailable: false,
-      });
+      };
+      setCachedFfmpegGate(null);
+      setFfmpegGate(errorGate);
     }
   }, [t]);
 

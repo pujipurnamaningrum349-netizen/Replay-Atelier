@@ -382,6 +382,7 @@ async def _record_batch(
     session_id = None
     try:
         if audio:
+            atelier.capture_audio[run] = audio
             audio.start()
         session = await asyncio.to_thread(
             demo_playback_service.launch, demo, cfg, pov_options,
@@ -398,7 +399,7 @@ async def _record_batch(
         deadline = time.monotonic() + 120 + gameplay_seconds * 25 + len(clips) * 22
         while not receipt.is_file():
             if abort.is_set():
-                stop.touch(exist_ok=True)
+                # The finally block restores the mixer before signalling quit.
                 return {}
             if (demo_playback_service.exit_blocker() or {}).get("id") != session_id:
                 if abort.is_set():
@@ -408,23 +409,23 @@ async def _record_batch(
                 await asyncio.to_thread(window.poll, time.monotonic())
             if audio:
                 current_pid = (demo_playback_service.exit_blocker() or {}).get("cs2_pid") or process_id
-                await asyncio.to_thread(audio.poll, current_pid)
+                if current_pid and current_pid != process_id:
+                    process_id = current_pid
+                    await asyncio.to_thread(audio.poll, current_pid)
             if time.monotonic() >= deadline:
                 raise RuntimeError("HLAE 等待录制结果超时。")
             if not stop.exists():
                 if shutil.disk_usage(run).free <= DISK_RESERVE:
-                    stop.touch()
                     raise RuntimeError("临时盘可用空间低于安全余量 2 GiB，已停止录制。请释放空间后重试。")
             try:
                 await asyncio.wait_for(abort.wait(), 0.1 if window and not window.done else 0.35)
             except TimeoutError:
                 pass
-        # The playback monitor is already restoring settings while the worker
-        # encodes frames. Collect its output before starting the cleanup grace period.
+        # Never carry a mute watcher into MP4 encoding or a later Steam launch.
+        await atelier.restore_capture_audio(run)
         return await _collect_exports(run, receipt, config, fps, gameplay_seconds, abort)
     finally:
-        if audio:
-            await asyncio.to_thread(audio.restore)
+        await atelier.restore_capture_audio(run)
         if session_id is not None:
             if not receipt.is_file() and not stop.exists():
                 stop.touch()

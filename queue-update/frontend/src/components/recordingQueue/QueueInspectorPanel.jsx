@@ -1,7 +1,7 @@
 import { DEFAULT_REPLAY_HOLD_SEC } from "../../utils/recordingPacing.js";
 import { useState as useHoldState } from "react";
 import { groupedReplayOption, usesGroupedReplays } from "../../utils/groupedCompilationReplays";
-import { AlertTriangle, ChevronDown, ChevronUp, Info, RotateCcw, Save, Monitor, Trash2, Unlink2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Info, RotateCcw, Save, Monitor, Square, Trash2, Unlink2, X } from "lucide-react";
 import { noticeKey, useMissingInputNotice, useQueueNotices } from "../../stores/queueNotices";
 import { BACKEND_DEFAULT_PACING, useRecordingQueue } from "../../stores/recordingQueueStore";
 import { useT } from "../../i18n/useT.js";
@@ -124,6 +124,9 @@ export default function QueueInspectorPanel({
   onNext,
   onRemove,
   onUnmerge,
+  onAbort,
+  abortRequested = false,
+  activeRecording = false,
   hasPrev = false,
   hasNext = false,
   disabled = false,
@@ -328,13 +331,33 @@ export default function QueueInspectorPanel({
           ) : null}
           <SettingsButton iconOnly icon={ChevronUp} aria-label={t("queue.editorPrev")} title={t("queue.editorPrev")} disabled={!hasPrev} onClick={onPrev} />
           <SettingsButton iconOnly icon={ChevronDown} aria-label={t("queue.editorNext")} title={t("queue.editorNext")} disabled={!hasNext} onClick={onNext} />
-          <SettingsButton variant="danger" icon={Trash2} disabled={disabled} onClick={onRemove}>
-            {t("queue.editorRemove")}
-          </SettingsButton>
+          {activeRecording ? (
+            <SettingsButton
+              variant="danger"
+              icon={Square}
+              disabled={abortRequested || !onAbort}
+              onClick={() => void onAbort?.()}
+            >
+              {abortRequested ? (locale === "en" ? "Stopping…" : "正在中断…") : (locale === "en" ? "Interrupt" : "中断录制")}
+            </SettingsButton>
+          ) : (
+            <SettingsButton variant="danger" icon={Trash2} disabled={disabled} onClick={onRemove}>
+              {t("queue.editorRemove")}
+            </SettingsButton>
+          )}
         </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-5" style={{ scrollbarGutter: "stable" }}>
+        {activeRecording ? (
+          <div className="mb-4">
+            <SettingsNote tone="info" icon={Info}>
+              {locale === "en"
+                ? "This clip is currently recording. Settings below are read-only; you can interrupt the active batch at any time."
+                : "该任务正在录制中，以下参数仅供查看。如需修改或取消，可点击右上角「中断录制」。"}
+            </SettingsNote>
+          </div>
+        ) : null}
         {item.crossDemoMerge && Array.isArray(item.mergedFromItems) ? (
           <div className="space-y-4">
             <SettingsNote tone="info" icon={Info}>

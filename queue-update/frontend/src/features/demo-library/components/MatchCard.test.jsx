@@ -94,7 +94,8 @@ describe("Demo library card load shortcut", () => {
 
     const card = container.querySelector(".match-card");
     expect(card.getAttribute("aria-busy")).toBe("true");
-    expect(card.querySelector(".animate-spin")).not.toBeNull();
+    expect(card.querySelector(".animate-spin")).toBeNull();
+    expect(card.className).toContain("ring-1");
     fireEvent.click(card);
     expect(onLoad).not.toHaveBeenCalled();
   });

@@ -122,6 +122,48 @@ async def play_system_video(kind: VideoKind, video_id: str, request: Request):
     return {"opened": True}
 
 
+def _copy_file_to_windows_clipboard(path: Path) -> None:
+    import subprocess
+
+    env = os.environ.copy()
+    env["REPLAY_ATELIER_COPY_PATH"] = str(path)
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$col = New-Object System.Collections.Specialized.StringCollection; "
+        "[void]$col.Add($env:REPLAY_ATELIER_COPY_PATH); "
+        "[System.Windows.Forms.Clipboard]::SetFileDropList($col)"
+    )
+    cp = subprocess.run(
+        ["powershell", "-NoProfile", "-STA", "-Command", script],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=10,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if cp.returncode != 0:
+        raise OSError((cp.stderr or b"").decode("utf-8", errors="replace").strip() or "Clipboard copy failed")
+
+
+@router.post("/api/montage/videos/{kind}/{video_id}/copy")
+async def copy_video_file(kind: VideoKind, video_id: str, request: Request):
+    require_local_request(request)
+    if os.name != "nt":
+        raise HTTPException(400, "当前系统不支持复制视频文件到剪贴板。")
+    folder = configured_video_folder(load_config().montage_export_dir)
+    source = await _history_video_path(kind, video_id, folder)
+    if source.drive.startswith("\\") or ":" in str(source)[2:] or not source.is_file():
+        raise HTTPException(404, "找不到本地视频。")
+    path = source.resolve()
+    if not is_video_path(path) or path.drive.startswith("\\"):
+        raise HTTPException(400, "视频路径无效。")
+    try:
+        await asyncio.to_thread(_copy_file_to_windows_clipboard, path)
+    except (OSError, Exception) as error:  # noqa: BLE001
+        raise HTTPException(500, "复制视频文件失败，请重试。") from error
+    return {"copied": True, "path": str(path)}
+
+
 @router.post("/api/montage/videos/{kind}/{video_id}/organize")
 async def organize_montage_video(kind: VideoKind, video_id: str, body: OrganizeVideoBody, request: Request):
     require_local_request(request)
@@ -281,3 +323,27 @@ async def batch_delete_montage_exports(body: BatchDeleteExportsBody):
     for export_id in body.ids:
         montage_export_jobs.pop(int(export_id), None)
     return {"ok": True, "deleted_count": len(paths), "file_results": file_results}
+
+
+class MediaCollectionItem(BaseModel):
+    id: str = Field(..., min_length=1, max_length=80)
+    name: str = Field(..., min_length=1, max_length=80)
+    clipIds: list[str] = Field(default_factory=list)
+
+
+class ReplaceMediaCollectionsBody(BaseModel):
+    collections: list[MediaCollectionItem] = Field(default_factory=list)
+
+
+@router.get("/api/montage/collections")
+async def get_media_collections():
+    collections = await montage_db.list_media_collections()
+    return {"collections": collections}
+
+
+@router.put("/api/montage/collections")
+async def put_media_collections(body: ReplaceMediaCollectionsBody):
+    saved = await montage_db.replace_media_collections(
+        [item.model_dump() for item in body.collections]
+    )
+    return {"ok": True, "collections": saved}

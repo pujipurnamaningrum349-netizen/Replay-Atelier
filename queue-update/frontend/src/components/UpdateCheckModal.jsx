@@ -156,7 +156,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
 
   return (
     <WorkspaceLayer
-      className="z-[80] flex items-center justify-center bg-cs2-bg-overlay p-4 backdrop-blur-[3px]"
+      className="z-[80] flex items-center justify-center bg-cs2-bg-overlay p-4"
       role="dialog"
       aria-modal="true"
       onMouseDown={(e) => {

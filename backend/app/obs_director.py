@@ -3952,8 +3952,32 @@ class OBSDirector:
 
                 # The speaking schedule is demo-specific. CS2 is stopped between
                 # groups, so restore/reinstall the package with this demo's data.
+                job_weather_effect_id = weather_effect_id_v3
+                job_weather_fallback_map: Optional[str] = None
                 if recording_vpk_on_v3 and pov_mgr_v3 is not None:
                     try:
+                        if job_weather_effect_id != DEFAULT_WEATHER_EFFECT_ID:
+                            fallback_map = await asyncio.to_thread(
+                                pov_mgr_v3.incompatible_weather_map,
+                                demo_abs,
+                                job_weather_effect_id,
+                            )
+                            if fallback_map:
+                                logger.warning(
+                                    "[RecordingV3][VPK] %s 地图版本与天气效果 %s 不兼容，本次自动回退原版天气（已保存预设不变）。",
+                                    fallback_map,
+                                    job_weather_effect_id,
+                                )
+                                job_weather_fallback_map = fallback_map
+                                job_weather_effect_id = DEFAULT_WEATHER_EFFECT_ID
+                        job_needs_vpk = bool(
+                            recording_hud_on_v3
+                            or persistent_killfeed_v3
+                            or fast_path_for_job
+                            or skybox_on_v3
+                            or map_material_on_v3
+                            or job_weather_effect_id != DEFAULT_WEATHER_EFFECT_ID
+                        )
                         if pov_install_attempted:
                             # Shutdown can finish before Windows releases VPK handles.
                             # Use the same retry/verification flow as final cleanup
@@ -3970,11 +3994,13 @@ class OBSDirector:
                                     "上一场录制 VPK 恢复校验失败："
                                     f"{restored.get('error') or '未通过校验'}"
                                 )
+                            pov_install_attempted = False
+                            pov_expected_gameinfo_sha256 = None
                             self._check_abort()
                         demo_map_name = str(
                             getattr(demo_requests[0].demo, "map_name", "") or ""
                         ).strip()
-                        if visual_layer_on_v3:
+                        if visual_layer_on_v3 and job_needs_vpk:
                             detected_demo_map = _detect_chroma_demo_map_name(demo_abs)
                             declared_demo_map = normalize_skybox_map_name(demo_map_name)
                             if declared_demo_map and declared_demo_map != detected_demo_map:
@@ -3983,72 +4009,79 @@ class OBSDirector:
                                     f"{declared_demo_map} != {detected_demo_map}。"
                                 )
                             demo_map_name = detected_demo_map
-                        logger.info(
-                            "[RecordingV3][VPK] build and install package for %s "
-                            "(pov=%s map_material=%s weather=%s skybox=%s map=%s)",
-                            demo_name,
-                            pov_on_v3,
-                            map_material_id_v3,
-                            weather_effect_id_v3,
-                            skybox_id_v3,
-                            demo_map_name,
-                        )
-                        pov_install_attempted = True
-                        if recording_hud_on_v3 or persistent_killfeed_v3 or fast_path_for_job:
-                            killfeed_ranges = [
-                                {"start_tick": segment.start_tick, "end_tick": segment.end_tick}
-                                for dto in demo_requests
-                                for plan in [_plan_cache.get(dto.request_id)] if plan is not None
-                                for segment in plan.segments if not segment.disabled
-                            ] if persistent_killfeed_v3 else []
-                            pov_mgr_v3.install(
-                                map_name=demo_map_name,
-                                demo_path=demo_abs,
-                                require_demo_hud=True,
-                                voice_mode=pov_voice_mode_v3,
-                                hide_chat=bool(getattr(warmup, 'tv_nochat', True)),
-                                pov_visuals_enabled=pov_on_v3,
-                                recording_round_banner_reset=True,
-                                persistent_killfeed=persistent_killfeed_v3,
-                                killfeed_only=not recording_hud_on_v3,
-                                **({"recording_control": recording_control_payload,
-                                    "recording_controller_only": not recording_hud_on_v3,
-                                    "session_console_commands": effective_warmup_cmds} if fast_path_for_job else {}),
-                                persistent_killfeed_target_xuid=(
-                                    demo_requests[0].target_player.steamid64 if persistent_killfeed_v3 else ""
-                                ),
-                                persistent_killfeed_segments=killfeed_ranges,
-                                hide_killfeed_clan_tags=bool(warmup is None or warmup.hide_clan_tags),
-                                skybox_id=skybox_id_v3,
-                                map_material_id=map_material_id_v3,
-                                weather_effect_id=weather_effect_id_v3,
-                                input_hud_enabled=input_hud_enabled_v3,
-                                input_hud_display_mode=input_hud_display_mode_v3,
-                                input_hud_scale_percent=100,
-                                input_hud_position=input_hud_position_v3,
-                                input_audio_enabled=input_audio_enabled_v3,
-                                input_audio_volume_percent=100,
-                                combat_stats_enabled=(
-                                    combat_stats_hud_enabled_v3 if pov_on_v3 else False
-                                ),
-                                spec_stats_enabled=spec_stats_enabled_v3,
+                        if not job_needs_vpk:
+                            logger.info(
+                                "[RecordingV3][VPK] skip package install for %s after weather fallback",
+                                demo_name,
                             )
+                            self._pov_enabled = False
                         else:
-                            pov_mgr_v3.install(
-                                map_name=demo_map_name,
-                                skybox_id=skybox_id_v3,
-                                map_material_id=map_material_id_v3,
-                                weather_effect_id=weather_effect_id_v3,
+                            logger.info(
+                                "[RecordingV3][VPK] build and install package for %s "
+                                "(pov=%s map_material=%s weather=%s skybox=%s map=%s)",
+                                demo_name,
+                                pov_on_v3,
+                                map_material_id_v3,
+                                job_weather_effect_id,
+                                skybox_id_v3,
+                                demo_map_name,
                             )
-                        installed_status = pov_mgr_v3.status()
-                        pov_expected_gameinfo_sha256 = str(
-                            installed_status.get("original_gameinfo_sha256") or ""
-                        ).strip().lower() or None
-                        if not pov_expected_gameinfo_sha256:
-                            raise PovHudError(
-                                "POV HUD install manifest does not contain the original gameinfo.gi hash."
-                            )
-                        self._pov_enabled = pov_on_v3
+                            pov_install_attempted = True
+                            if recording_hud_on_v3 or persistent_killfeed_v3 or fast_path_for_job:
+                                killfeed_ranges = [
+                                    {"start_tick": segment.start_tick, "end_tick": segment.end_tick}
+                                    for dto in demo_requests
+                                    for plan in [_plan_cache.get(dto.request_id)] if plan is not None
+                                    for segment in plan.segments if not segment.disabled
+                                ] if persistent_killfeed_v3 else []
+                                pov_mgr_v3.install(
+                                    map_name=demo_map_name,
+                                    demo_path=demo_abs,
+                                    require_demo_hud=True,
+                                    voice_mode=pov_voice_mode_v3,
+                                    hide_chat=bool(getattr(warmup, 'tv_nochat', True)),
+                                    pov_visuals_enabled=pov_on_v3,
+                                    recording_round_banner_reset=True,
+                                    persistent_killfeed=persistent_killfeed_v3,
+                                    killfeed_only=not recording_hud_on_v3,
+                                    **({"recording_control": recording_control_payload,
+                                        "recording_controller_only": not recording_hud_on_v3,
+                                        "session_console_commands": effective_warmup_cmds} if fast_path_for_job else {}),
+                                    persistent_killfeed_target_xuid=(
+                                        demo_requests[0].target_player.steamid64 if persistent_killfeed_v3 else ""
+                                    ),
+                                    persistent_killfeed_segments=killfeed_ranges,
+                                    hide_killfeed_clan_tags=bool(warmup is None or warmup.hide_clan_tags),
+                                    skybox_id=skybox_id_v3,
+                                    map_material_id=map_material_id_v3,
+                                    weather_effect_id=job_weather_effect_id,
+                                    input_hud_enabled=input_hud_enabled_v3,
+                                    input_hud_display_mode=input_hud_display_mode_v3,
+                                    input_hud_scale_percent=100,
+                                    input_hud_position=input_hud_position_v3,
+                                    input_audio_enabled=input_audio_enabled_v3,
+                                    input_audio_volume_percent=100,
+                                    combat_stats_enabled=(
+                                        combat_stats_hud_enabled_v3 if pov_on_v3 else False
+                                    ),
+                                    spec_stats_enabled=spec_stats_enabled_v3,
+                                )
+                            else:
+                                pov_mgr_v3.install(
+                                    map_name=demo_map_name,
+                                    skybox_id=skybox_id_v3,
+                                    map_material_id=map_material_id_v3,
+                                    weather_effect_id=job_weather_effect_id,
+                                )
+                            installed_status = pov_mgr_v3.status()
+                            pov_expected_gameinfo_sha256 = str(
+                                installed_status.get("original_gameinfo_sha256") or ""
+                            ).strip().lower() or None
+                            if not pov_expected_gameinfo_sha256:
+                                raise PovHudError(
+                                    "POV HUD install manifest does not contain the original gameinfo.gi hash."
+                                )
+                            self._pov_enabled = pov_on_v3
                     except PovHudError as _pov_e:
                         self._pov_enabled = False
                         raise PovHudError(
@@ -4303,11 +4336,16 @@ class OBSDirector:
                         "kill_markers": result.kill_markers,
                         "obs_record_directory": result.obs_record_directory,
                         "error": result.error,
-                        "warnings": result.warnings,
+                        "warnings": (
+                            [*result.warnings, f"{job_weather_fallback_map} 地图版本与天气效果不兼容，本次使用原版天气。"]
+                            if job_weather_fallback_map
+                            else result.warnings
+                        ),
                         "pov_hud_enabled": pov_on_v3,
                         "recording_skybox": skybox_id_v3,
                         "recording_map_material": map_material_id_v3,
-                        "recording_weather_effect": weather_effect_id_v3,
+                        "recording_weather_effect": job_weather_effect_id,
+                        **({"weather_fallback_map": job_weather_fallback_map} if job_weather_fallback_map else {}),
                         "recording_perspective": (
                             "pov_hud" if pov_on_v3
                             else "player_follow" if (dto.target_player and dto.target_player.name)

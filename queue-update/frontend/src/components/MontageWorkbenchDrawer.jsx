@@ -1,4 +1,5 @@
 import { WorkspaceLayer } from "./ui/WorkspaceBounds.jsx";
+import { getCachedFfmpegGate, setCachedFfmpegGate } from "../utils/ffmpegGateCache.js";
 import { normalizeSharpenAmount } from "../utils/framemeldSharpen.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -43,15 +44,23 @@ import {
 } from "../utils/montageUtils";
 import { DEFAULT_REL_EXPORT_DIR, FFMPEG_GATE_IDLE, FILTER_TABS, GLOBAL_TRANSITION_PRESET_SEC, GLOBAL_TRANSITION_TEMPLATES, TRANSITION_TYPES, applyMontageVideoChange, buildGlobalTransitionStyleMap, buildTimestampMontageFilename, buildTransitionsPayload, clipBasename, clipMatchesLibraryFilter, dirnamePath, formatTransitionNodeLine, getEffectiveTransition, hydrateTransitionsFromApi, joinPathSegments, librarySearchMatch, montageToastFromError, normalizeTransition, sameMontageVideoPath, transitionTypeLabel } from "./montage/montageWorkbenchUtils.js";
 
+let cachedWorkbenchItems = null;
+let cachedWorkbenchOutputDir = null;
+
+export function resetMontageWorkbenchCache() {
+  cachedWorkbenchItems = null;
+  cachedWorkbenchOutputDir = null;
+}
+
 export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer" }) {
   const t = useT();
   const isPage = layout === "page";
   const navigate = useNavigate();
   const location = useLocation();
   const { confirm, ConfirmModal } = useConfirmDialog();
-  const [ffmpegGate, setFfmpegGate] = useState(FFMPEG_GATE_IDLE);
+  const [ffmpegGate, setFfmpegGate] = useState(() => getCachedFfmpegGate() || FFMPEG_GATE_IDLE);
   const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState(() => cachedWorkbenchItems || []);
   const [orderedIds, setOrderedIds] = useState([]);
   const [bgmPath, setBgmPath] = useState("");
   const [bgmStartSec, setBgmStartSec] = useState(0);
@@ -63,9 +72,9 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
   const [sharpenEnabled, setSharpenEnabled] = useState(false);
   const [sharpenAmount, setSharpenAmount] = useState(0.15);
   const [outputFilename, setOutputFilename] = useState(() => buildTimestampMontageFilename());
-  const [outputDir, setOutputDir] = useState("");
+  const [outputDir, setOutputDir] = useState(() => cachedWorkbenchOutputDir ?? "");
   const outputDirTouchedRef = useRef(false);
-  const persistedOutputDirRef = useRef(null);
+  const persistedOutputDirRef = useRef(cachedWorkbenchOutputDir);
   const exporting = useMontageStore((s) => s.exporting);
   const setExporting = useMontageStore((s) => s.setExporting);
   const lastExport = useMontageStore((s) => s.lastExport);
@@ -108,7 +117,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
 
   const toastTimer = useRef(null);
 
-  const checkFfmpegGate = useCallback(async ({ showLoading = true } = {}) => {
+  const checkFfmpegGate = useCallback(async ({ showLoading = !getCachedFfmpegGate() } = {}) => {
     if (!open && !isPage) return;
     if (showLoading) {
       setFfmpegGate((prev) => ({ ...prev, loading: true }));
@@ -116,7 +125,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
     try {
       const { data } = await API.get("config/ffmpeg-check");
       if (data?.ok) {
-        setFfmpegGate({
+        const nextGate = {
           loading: false,
           blocked: false,
           subtitle: "",
@@ -124,9 +133,12 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
           framemeldAvailable: data?.framemeld_available === true,
           sharpenAvailable: data?.framemeld_sharpen_available === true,
           legacySharpen: data?.framemeld_legacy_sharpen === true,
-        });
+        };
+        setCachedFfmpegGate(nextGate);
+        setFfmpegGate(nextGate);
         return;
       }
+      setCachedFfmpegGate(null);
       setFfmpegGate({
         loading: false,
         blocked: true,
@@ -135,6 +147,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
         framemeldAvailable: false,
       });
     } catch {
+      setCachedFfmpegGate(null);
       setFfmpegGate({
         loading: false,
         blocked: true,
@@ -174,6 +187,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
       .then(({ data }) => {
         if (cancelled) return;
         const savedDir = String(data?.montage_export_dir || "").trim();
+        cachedWorkbenchOutputDir = savedDir;
         persistedOutputDirRef.current = savedDir;
         if (!outputDirTouchedRef.current) setOutputDir(savedDir);
       })
@@ -190,6 +204,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
     if (persistedOutputDirRef.current === normalized) return true;
     try {
       await API.put("/config", { montage_export_dir: normalized });
+      cachedWorkbenchOutputDir = normalized;
       persistedOutputDirRef.current = normalized;
       return true;
     } catch {
@@ -250,7 +265,9 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
     setLoading(true);
     try {
       const { data } = await API.get("/recorded-clips", { params: { limit: 500, offset: 0, existing_only: true } });
-      setItems(data.items || []);
+      const nextItems = data.items || [];
+      cachedWorkbenchItems = nextItems;
+      setItems(nextItems);
     } catch {
       showToast(t("montage.toastClipsLoadFail"));
     } finally {
@@ -1481,7 +1498,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
     <>
       {ffmpegGate.loading ? (
         <WorkspaceLayer
-          className="z-[125] flex items-center justify-center bg-black/50 backdrop-blur-sm"
+          className="delayed-feedback z-[125] flex items-center justify-center bg-black/45"
           aria-busy="true"
           aria-label={t("montage.ffmpegChecking")}
         >
@@ -1804,7 +1821,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
       </div>
       {batchDeleteLibraryPrompt?.length ? (
         <WorkspaceLayer
-          className="z-[120] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
+          className="z-[120] flex items-center justify-center bg-black/60 px-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="montage-batch-delete-title"
@@ -1868,7 +1885,7 @@ export default function MontageWorkbenchDrawer({ open, onClose, layout = "drawer
 
   return (
     <WorkspaceLayer
-      className="z-[110] flex justify-end bg-black/60 backdrop-blur-[1px]"
+      className="z-[110] flex justify-end bg-black/60"
       role="dialog"
       aria-modal="true"
       aria-label={displayMontageTitle}

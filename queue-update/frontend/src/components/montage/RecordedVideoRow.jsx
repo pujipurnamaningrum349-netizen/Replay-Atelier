@@ -1,8 +1,9 @@
 import { mediaEdits, rebuildMediaEdit } from "../../utils/recordAgain";
 import { useOpenRecordingEditor } from "../../hooks/useOpenRecordingEditor";
 import { Link, useInRouterContext } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Clock3, Play, Layers3, Folder, RotateCcw } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, Clock3, Play, Layers3, Folder, Pencil, RotateCcw, Star, Check, Plus } from "lucide-react";
 import API, { getRecordedClipStreamUrl } from "../../api/api";
 import Modal from "../ui/Modal.jsx";
 import { useT } from "../../i18n/useT.js";
@@ -10,7 +11,9 @@ import { useLocaleStore } from "../../i18n/localeStore";
 import { clipTypeI18nKey, normalizeClipType } from "../../utils/montageUtils";
 import { splitTagEntries, useTagPreferences } from "../../stores/clipTagPreferences.js";
 import { recordingSkyboxDisplayName } from "../../utils/recordingSkybox.js";
-import { MontageVideoActions, MontageVideoInfo, VideoPreview } from "./MontageVideoFile.jsx";
+import { useMediaCollections } from "../../stores/mediaCollections.js";
+import CollectionPickerModal from "./CollectionPickerModal.jsx";
+import { MontageVideoActions, MontageVideoInfo, OrganizeVideoDialog, VideoPreview } from "./MontageVideoFile.jsx";
 import { RecordAgainDeleteDialog } from "./RecordAgainPolicyBanner.jsx";
 import { useRecordingPreferences } from "../../stores/recordingPreferences";
 
@@ -88,7 +91,7 @@ function RecordAgainButton({item,en,onError,onChanged}) {
   return <>
     <button type="button" disabled={loading || deleting} onClick={restore}
       title={en?"Adjust in the recording queue before starting":"返回录制队列调整，不会自动开录"}
-      className="inline-flex h-7 items-center gap-1 rounded-md border border-cs2-accent/35 bg-cs2-accent-soft px-2 text-xs font-semibold text-cs2-accent hover:border-cs2-accent disabled:opacity-70">
+      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-cs2-border-subtle px-2.5 text-xs font-semibold text-cs2-text-secondary transition-colors hover:border-cs2-accent/55 hover:bg-cs2-accent-soft/60 hover:text-cs2-accent disabled:opacity-70">
       <RotateCcw size={13} aria-hidden="true" className={loading?"animate-spin":""}/>{en?"Record again":"重新录制"}
     </button>
     {pendingItems && <RecordAgainDeleteDialog
@@ -119,13 +122,245 @@ export function recordingTitle(item, en, fallback) {
   return en ? count : ["", "单杀", "双杀", "三杀", "四杀"][kills] || count;
 }
 
-export default function RecordedVideoRow({ item, categories, onChanged, onDateChanged }) {
+const DEFAULT_RECORDED_STEM_RE =
+  /^(?:\d{8}-\d{6}-[0-9a-f]{6}-HLAE-\d+-\d+fps|HLAE-\d+-\d+fps|\d{4}-\d{2}-\d{2}[ _]\d{2}[-:]\d{2}[-:]\d{2}(?:[ _-]\d+)?)$/i;
+
+/** 提取用户自定义的素材名称；若是系统自动生成的默认文件名则返回空字符串。 */
+export function customRecordingName(filename) {
+  const raw = String(filename || "").trim();
+  if (!raw) return "";
+  const dot = raw.lastIndexOf(".");
+  const stem = dot > 0 ? raw.slice(0, dot).trim() : raw;
+  if (!stem || DEFAULT_RECORDED_STEM_RE.test(stem)) return "";
+  return stem;
+}
+
+function RenameVideoDialog({ item, filename, onSave, onClose }) {
+  const en = useLocaleStore((s) => s.effectiveLocale) === "en";
+  const lastDot = filename.lastIndexOf(".");
+  const suffix = lastDot > 0 ? filename.slice(lastDot) : "";
+  const [name, setName] = useState(lastDot > 0 ? filename.slice(0, lastDot) : filename);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    const clean = name.trim();
+    if (!clean || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(clean);
+      onClose();
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : (en ? "Rename failed" : "重命名失败，请稍后重试"));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Modal open fillHeight={false} maxWidth="max-w-sm" title={en ? "Rename video" : "命名视频"} onClose={() => !saving && onClose()}>
+      <form className="space-y-3 px-5 py-4" onSubmit={submit}>
+        <label className="block space-y-1 text-xs font-medium text-cs2-text-secondary">
+          <span>{en ? "Display / file name" : "视频名称"}</span>
+          <span className="flex items-center gap-2">
+            <input
+              required
+              autoFocus
+              maxLength={120}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-md border border-cs2-border bg-cs2-bg-input px-2.5 py-2 text-sm text-cs2-text-primary focus:border-cs2-accent focus:outline-none"
+            />
+            {suffix && <span className="shrink-0 select-none text-cs2-text-muted">{suffix}</span>}
+          </span>
+        </label>
+        {error && <p role="alert" className="text-xs text-cs2-rose-on-surface">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="rounded-md border border-cs2-border px-3 py-1.5 text-xs text-cs2-text-secondary hover:bg-cs2-bg-hover"
+          >
+            {en ? "Cancel" : "取消"}
+          </button>
+          <button
+            type="submit"
+            disabled={saving || !name.trim()}
+            className="rounded-md bg-cs2-accent px-3 py-1.5 text-xs font-bold text-cs2-text-on-accent hover:bg-cs2-accent-light disabled:opacity-50"
+          >
+            {en ? "Save" : "保存"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function CollectionQuickButton({ clipId, videoCategory, en, onOpenModal }) {
+  const collections = useMediaCollections((s) => s.collections);
+  const toggleClipInCollection = useMediaCollections((s) => s.toggleClipInCollection);
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState(null);
+  const triggerRef = useRef(null);
+  const enterTimer = useRef(null);
+  const leaveTimer = useRef(null);
+
+  useEffect(() => () => {
+    if (enterTimer.current) clearTimeout(enterTimer.current);
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+
+  const cid = String(clipId);
+  const clipCollections = collections.filter((col) => col.clipIds.includes(cid));
+  const isCollected = clipCollections.length > 0;
+
+  const openPopover = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    // 上方空间不足时自动改为向下弹出，并经由 Portal 脱离列表 overflow 裁切。
+    const placeBelow = rect.top < 210;
+    const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - 208));
+    setAnchor(
+      placeBelow
+        ? { top: rect.bottom, left, placeBelow: true }
+        : { bottom: window.innerHeight - rect.top, left, placeBelow: false },
+    );
+    setOpen(true);
+  };
+
+  const handleEnter = () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    enterTimer.current = setTimeout(openPopover, 160);
+  };
+  const handleLeave = () => {
+    if (enterTimer.current) clearTimeout(enterTimer.current);
+    leaveTimer.current = setTimeout(() => setOpen(false), 200);
+  };
+
+  return (
+    <div className="relative inline-flex items-center gap-2" onMouseEnter={handleEnter} onMouseLeave={handleLeave}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          onOpenModal();
+        }}
+        aria-pressed={isCollected}
+        aria-label={isCollected ? (en ? "Collected" : "已收藏") : (en ? "Collect" : "收藏")}
+        title={isCollected ? (en ? "Hover to toggle or click to manage" : "悬停快捷选择收藏夹，点击管理") : (en ? "Hover to pick a collection or click to manage" : "悬停快捷选择收藏夹，点击新建/管理")}
+        className={
+          "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors " +
+          (isCollected
+            ? "border-cs2-accent/50 bg-cs2-accent-soft text-cs2-accent"
+            : "border-cs2-border-subtle bg-cs2-bg-card text-cs2-text-secondary hover:border-cs2-accent hover:bg-cs2-accent-soft hover:text-cs2-accent")
+        }
+      >
+        <Star size={12} className={isCollected ? "fill-current" : ""} aria-hidden />
+        <span>
+          {isCollected
+            ? (clipCollections.length === 1 ? clipCollections[0].name : (en ? `${clipCollections.length} lists` : `已收藏 ×${clipCollections.length}`))
+            : (en ? "Save" : "收藏")}
+        </span>
+      </button>
+      {open && anchor && typeof document !== "undefined" && createPortal(
+        <div
+          role="menu"
+          aria-label={en ? "Quick save to collection" : "快捷选择收藏夹"}
+          onMouseEnter={handleEnter}
+          onMouseLeave={handleLeave}
+          style={{
+            position: "fixed",
+            left: anchor.left,
+            ...(anchor.placeBelow ? { top: anchor.top } : { bottom: anchor.bottom }),
+            zIndex: 180,
+          }}
+          className={anchor.placeBelow ? "w-52 pt-1.5" : "w-52 pb-1.5"}
+        >
+          <div className="overflow-hidden rounded-lg border border-cs2-border bg-cs2-bg-card shadow-xl">
+            <div className="border-b border-cs2-border-subtle px-2.5 py-1.5 text-[10.5px] font-semibold text-cs2-text-muted">
+              {en ? "Save to collection" : "选择加入收藏夹"}
+            </div>
+            <ul className="max-h-48 overflow-y-auto p-1">
+              {collections.map((col) => {
+                const checked = col.clipIds.includes(cid);
+                return (
+                  <li key={col.id}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleClipInCollection(col.id, cid);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-cs2-bg-hover"
+                    >
+                      <span
+                        className={
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors " +
+                          (checked
+                            ? "border-cs2-accent bg-cs2-accent text-white"
+                            : "border-cs2-border bg-cs2-bg-input text-transparent")
+                        }
+                      >
+                        <Check size={11} strokeWidth={3} aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-medium text-cs2-text-primary">{col.name}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-cs2-text-muted">{col.clipIds.length}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+                onOpenModal();
+              }}
+              className="flex w-full items-center gap-1.5 border-t border-cs2-border-subtle px-2.5 py-1.5 text-[11px] font-semibold text-cs2-accent hover:bg-cs2-accent-soft"
+            >
+              <Plus size={12} aria-hidden />
+              {en ? "New collection" : "新建收藏夹…"}
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
+      {videoCategory && !clipCollections.some((c) => c.name === videoCategory) && (
+        <span className="inline-flex max-w-[45%] items-center gap-1 rounded-md bg-cs2-bg-input px-1.5 py-0.5 text-[11px] text-cs2-text-secondary">
+          <Folder size={12} className="shrink-0" /><span className="truncate">{videoCategory}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function RecordedVideoRow({ item, categories, onChanged, onDateChanged, selected = false, onToggleSelect }) {
   const t = useT();
   const en = useLocaleStore(s => s.effectiveLocale) === "en";
   const [expanded, setExpanded] = useState(false);
   const [seek, setSeek] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [organizing, setOrganizing] = useState(false);
+  const [collecting, setCollecting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const collections = useMediaCollections((s) => s.collections);
+  const clipCollections = collections.filter((col) => col.clipIds.includes(String(item.id)));
+  const isCollected = clipCollections.length > 0;
   const [dateError, setDateError] = useState(false);
   const inRouter = useInRouterContext();
   const [restoreError,setRestoreError] = useState("");
@@ -146,6 +381,7 @@ export default function RecordedVideoRow({ item, categories, onChanged, onDateCh
   }
   const order = useTagPreferences(s => s.order);
   const name = item.video_info?.filename || item.output_path?.split(/[\\/]/).pop();
+  const customName = customRecordingName(name);
   const type = t(clipTypeI18nKey(normalizeClipType(item)));
   const title = recordingTitle(item, en, type);
   const tags = (Array.isArray(item.context_tags) ? item.context_tags : [])
@@ -176,21 +412,62 @@ export default function RecordedVideoRow({ item, categories, onChanged, onDateCh
     [en ? "Victims" : "击杀目标", !markers.length && Array.isArray(item.victims) && item.victims.join("、")],
   ];
   return (
-    <article className="min-w-0 rounded-xl border border-cs2-border-subtle bg-cs2-bg-hover px-4 py-3 text-cs2-text-primary" data-media-id={item.id}>
+    <article className={"min-w-0 rounded-xl border px-4 py-3 text-cs2-text-primary transition-colors " + (selected ? "border-cs2-accent bg-cs2-accent-soft/30" : "border-cs2-border-subtle bg-cs2-bg-hover")} data-media-id={item.id}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 className="rounded-md bg-cs2-accent/10 px-2 py-1 text-sm font-bold text-cs2-accent">{title}</h3>
-          {item.player_name && <strong className="max-w-52 truncate text-sm" title={item.player_name}>{item.player_name}</strong>}
+          {onToggleSelect && (
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={() => onToggleSelect(item.id)}
+              aria-label={en ? "Select clip" : "选择素材"}
+              className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-cs2-accent"
+            />
+          )}
+          {customName ? (
+            <>
+              <h3 className="max-w-full truncate text-base font-bold text-cs2-text-primary" title={name}>
+                {customName}
+              </h3>
+              {onChanged && item.output_path && item.video_info?.exists !== false && (
+                <button
+                  type="button"
+                  onClick={() => setOrganizing(true)}
+                  title={en ? "Rename" : "修改名称"}
+                  aria-label={en ? "Rename" : "命名"}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-cs2-border-subtle px-1.5 text-[11px] font-medium text-cs2-text-secondary transition-colors hover:border-cs2-accent hover:bg-cs2-accent-soft hover:text-cs2-accent"
+                >
+                  <Pencil size={12} aria-hidden />
+                  <span>{en ? "Rename" : "命名"}</span>
+                </button>
+              )}
+              <span className="rounded-md bg-cs2-accent/10 px-2 py-0.5 text-xs font-semibold text-cs2-accent">{title}</span>
+            </>
+          ) : (
+            <>
+              <h3 className="rounded-md bg-cs2-accent/10 px-2 py-1 text-sm font-bold text-cs2-accent">{title}</h3>
+              {onChanged && item.output_path && item.video_info?.exists !== false && (
+                <button
+                  type="button"
+                  onClick={() => setOrganizing(true)}
+                  title={en ? "Rename" : "修改名称"}
+                  aria-label={en ? "Rename" : "命名"}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-cs2-border-subtle px-1.5 text-[11px] font-medium text-cs2-text-secondary transition-colors hover:border-cs2-accent hover:bg-cs2-accent-soft hover:text-cs2-accent"
+                >
+                  <Pencil size={12} aria-hidden />
+                  <span>{en ? "Rename" : "命名"}</span>
+                </button>
+              )}
+            </>
+          )}
+          {item.player_name && <strong className={customName ? "max-w-52 truncate text-xs font-medium text-cs2-text-secondary" : "max-w-52 truncate text-sm"} title={item.player_name}>{item.player_name}</strong>}
           <span className="text-xs text-cs2-text-secondary">{[item.map_name, rounds.length && rounds.length <= 4 ? rounds.map(r => en ? "R" + r : "第 " + r + " 回合").join(" / ") : ""].filter(Boolean).join(" · ")}</span>
           {visibleTags.slice(0,2).map(([tag]) => <span key={tag} className="rounded border border-cs2-border px-1.5 py-0.5 text-[11px] text-cs2-text-secondary">{tag}</span>)}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-cs2-text-secondary">
-          <span className="flex items-center gap-1.5">{en ? "Match time" : "比赛时间"} {matchTime}
-            {item.library_demo_id && <button type="button" title={t("match.editDate")} className="text-cs2-accent hover:underline"
-              onClick={() => { setDateError(false); setEditing(true); }}>
-              {item.match_date ? (en ? "Edit" : "修改") : (en ? "Add" : "补录")}
-            </button>}
-          </span>
+          {item.match_date || item.estimated_match_date ? (
+            <span className="flex items-center gap-1.5">{en ? "Match time" : "比赛时间"} {matchTime}</span>
+          ) : null}
           <span className="flex items-center gap-1.5"><Clock3 size={13} />{label} {localDate(item.recording_task_at || item.created_at)}</span>
         </div>
       </div>
@@ -200,19 +477,37 @@ export default function RecordedVideoRow({ item, categories, onChanged, onDateCh
             {(engine || style) && <span className="flex items-center gap-1 text-[11px] font-semibold text-cs2-text-secondary"><Layers3 size={13} />{[engine, style].filter(Boolean).join(" · ")}</span>}
             <MontageVideoInfo item={item} showName={false} showDate={false} />
           </div>
-          <div className="mt-1.5 flex min-w-0 items-center gap-2 text-xs">
-            {item.video_category && <span className="inline-flex max-w-[45%] items-center gap-1 rounded-md bg-cs2-accent-soft px-1.5 py-0.5 text-cs2-accent" title={item.output_path}>
-              <Folder size={13} className="shrink-0"/><span className="truncate">{item.video_category}</span>
-            </span>}
-            <span className="truncate font-medium text-cs2-text-secondary" title={item.output_path}>{name}</span>
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 text-xs">
+            <CollectionQuickButton
+              clipId={item.id}
+              videoCategory={item.video_category}
+              en={en}
+              onOpenModal={() => setCollecting(true)}
+            />
+            {!customName && <span className="truncate font-medium text-cs2-text-secondary" title={item.output_path}>{name}</span>}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {inRouter && <RecordAgainButton item={item} en={en} onError={setRestoreError} onChanged={onChanged} />}
-          {inRouter && item.library_demo_id && <Link to={"/library?demo="+item.library_demo_id}
-            className="rounded-md border border-cs2-border-subtle px-2.5 py-1 text-xs font-semibold text-cs2-text-secondary hover:border-cs2-accent hover:text-cs2-accent">{en?"Source demo":"定位 Demo"}</Link>}
-          <MontageVideoActions item={item} kind="recorded" categories={categories} onChanged={onChanged} playOnOpen />
-          <button type="button" className="flex items-center gap-1 rounded px-1 py-1 text-xs text-cs2-text-secondary hover:text-cs2-accent"
+        <div className="flex flex-wrap items-center gap-1.5">
+          <MontageVideoActions
+            item={item}
+            kind="recorded"
+            categories={categories}
+            onChanged={onChanged}
+            playOnOpen
+            showOrganize={false}
+            extraLocateAction={inRouter && item.library_demo_id ? (
+              <Link
+                to={"/library?demo=" + item.library_demo_id}
+                className="inline-flex h-7 shrink-0 items-center rounded-md border border-cs2-border-subtle px-2.5 text-xs font-semibold text-cs2-text-secondary transition-colors hover:border-cs2-border-focus hover:bg-cs2-bg-hover hover:text-cs2-text-primary"
+              >
+                {en ? "Source demo" : "定位 Demo"}
+              </Link>
+            ) : null}
+            extraSecondaryAction={inRouter ? (
+              <RecordAgainButton item={item} en={en} onError={setRestoreError} onChanged={onChanged} />
+            ) : null}
+          />
+          <button type="button" className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-cs2-text-secondary hover:text-cs2-accent"
             aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? (en ? "Less" : "收起") : (en ? "Details" : "详情")}<ChevronDown size={14} className={expanded ? "rotate-180" : ""} />
           </button>
@@ -243,6 +538,25 @@ export default function RecordedVideoRow({ item, categories, onChanged, onDateCh
         </form>
       </Modal>}
       {seek !== null && <VideoPreview name={name} url={getRecordedClipStreamUrl(item.id) + "#t=" + seek} onClose={() => setSeek(null)} autoPlay />}
+      {organizing && (
+        <RenameVideoDialog
+          item={item}
+          filename={name || ""}
+          onSave={async (newName) => {
+            const { data } = await API.post("/montage/videos/recorded/" + encodeURIComponent(String(item.id)) + "/organize", {
+              name: newName,
+              category: item.video_category || "",
+            });
+            onChanged?.(data);
+          }}
+          onClose={() => setOrganizing(false)}
+        />
+      )}
+      {collecting && (
+        <CollectionPickerModal clipIds={[item.id]} onClose={() => setCollecting(false)} />
+      )}
     </article>
   );
 }
+
+export default memo(RecordedVideoRow);

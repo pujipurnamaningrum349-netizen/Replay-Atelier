@@ -84,7 +84,7 @@ export default function RecordingControlDock({
   const effectiveStartReason = !batchRecording && startDisabled ? (disabledStartReason || fallbackStartReason) : "";
 
   return (
-    <div data-testid="recording-control-dock" className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/90 backdrop-blur-md p-2.5">
+    <div data-testid="recording-control-dock" className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/95 p-2.5">
       {(captureSettings || mapAppearance) && (
         <div className="flex basis-full flex-wrap items-center gap-x-5 gap-y-2 border-b border-cs2-border-subtle pb-2">
           {captureSettings && (
@@ -196,7 +196,14 @@ export default function RecordingControlDock({
           </span>
         ) : null}
         {batchRecording && queueLength > 0 && typeof autoNext === "boolean" ? (
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-cs2-border-subtle bg-cs2-bg-input px-2.5 py-0.5 text-[11px] font-medium text-cs2-text-secondary hover:border-cs2-accent/50 hover:text-cs2-text-primary">
+          <label
+            className={
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors " +
+              (autoNext
+                ? "border-cs2-accent bg-cs2-accent/15 text-cs2-accent"
+                : "border-cs2-border bg-cs2-bg-input text-cs2-text-secondary hover:border-cs2-accent/60 hover:text-cs2-accent")
+            }
+          >
             <input
               type="checkbox"
               className="accent-cs2-accent"
@@ -205,8 +212,8 @@ export default function RecordingControlDock({
             />
             <span>
               {autoNext
-                ? (en ? "Auto-record next after current" : "上批录完自动接续")
-                : (en ? "Auto-continue paused" : "暂不自动接续（勾选可排在上一批后录制）")}
+                ? (en ? "Auto-continue ON · starts next" : "上批录完自动接续")
+                : (en ? "Auto-continue after current" : "录完自动接续（点击开启）")}
             </span>
           </label>
         ) : null}
@@ -221,7 +228,12 @@ export default function RecordingControlDock({
             type="button"
             disabled={!batchRecording && startDisabled && !onStartBlocked}
             aria-disabled={!batchRecording && startDisabled ? "true" : undefined}
-            title={effectiveStartReason || undefined}
+            title={
+              effectiveStartReason ||
+              (batchRecording && queueLength > 0
+                ? (en ? "Current batch is recording. Click to review waiting clips." : "上一批正在录制中，点击查看提示并决定何时录制新任务")
+                : undefined)
+            }
             onClick={() => {
               if (!batchRecording && startDisabled) {
                 if (effectiveStartReason) onStartBlocked?.(effectiveStartReason);
@@ -236,7 +248,9 @@ export default function RecordingControlDock({
             }`}
           >
             <Play className="h-3.5 w-3.5" />
-            {batchRecording ? t("queue.recordingProgressTitle") : t("queue.btnStartRecording")}
+            {batchRecording && queueLength === 0
+              ? t("queue.recordingProgressTitle")
+              : t("queue.btnStartRecording")}
           </button>
         </div>
         <button

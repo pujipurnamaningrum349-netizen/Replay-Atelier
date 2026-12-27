@@ -128,6 +128,17 @@ class MontageDB:
             export_cols = {str(r[1]) for r in await cur2.fetchall()}
             if "name" not in export_cols:
                 await conn.execute("ALTER TABLE montage_exports ADD COLUMN name TEXT")
+            await conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS media_collections (
+                    id            TEXT PRIMARY KEY,
+                    name          TEXT NOT NULL,
+                    clip_ids_json TEXT NOT NULL DEFAULT '[]',
+                    sort_order    INTEGER NOT NULL DEFAULT 0,
+                    updated_at    TEXT NOT NULL
+                )
+                """,
+            )
             await conn.commit()
 
     async def insert_recorded_clip(
@@ -650,3 +661,54 @@ class MontageDB:
             )
             await conn.commit()
         return paths
+
+    async def list_media_collections(self) -> list[dict[str, Any]]:
+        """读取持久化在 SQLite 中的收藏夹列表。"""
+        async with aiosqlite.connect(self.db_path) as conn:
+            conn.row_factory = aiosqlite.Row
+            cur = await conn.execute(
+                "SELECT id, name, clip_ids_json FROM media_collections ORDER BY sort_order ASC, rowid ASC"
+            )
+            rows = await cur.fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                raw_ids = json.loads(str(row["clip_ids_json"] or "[]"))
+            except (TypeError, json.JSONDecodeError):
+                raw_ids = []
+            clip_ids = [str(x) for x in raw_ids if x is not None and str(x).strip()] if isinstance(raw_ids, list) else []
+            out.append({
+                "id": str(row["id"]),
+                "name": str(row["name"]),
+                "clipIds": list(dict.fromkeys(clip_ids)),
+            })
+        return out
+
+    async def replace_media_collections(self, collections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """原子性覆盖保存收藏夹列表。"""
+        now = utc_now_iso()
+        normalized: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for item in collections:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("id") or "").strip()
+            name = str(item.get("name") or "").strip()
+            if not cid or not name or cid in seen_ids:
+                continue
+            seen_ids.add(cid)
+            raw_ids = item.get("clipIds") if isinstance(item.get("clipIds"), list) else []
+            clip_ids = list(dict.fromkeys(str(x).strip() for x in raw_ids if x is not None and str(x).strip()))
+            normalized.append({"id": cid, "name": name[:80], "clipIds": clip_ids})
+        async with aiosqlite.connect(self.db_path) as conn:
+            await conn.execute("DELETE FROM media_collections")
+            await conn.executemany(
+                """INSERT INTO media_collections (id, name, clip_ids_json, sort_order, updated_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                [
+                    (c["id"], c["name"], json.dumps(c["clipIds"], ensure_ascii=False), idx, now)
+                    for idx, c in enumerate(normalized)
+                ],
+            )
+            await conn.commit()
+        return normalized

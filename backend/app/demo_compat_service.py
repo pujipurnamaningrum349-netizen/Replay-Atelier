@@ -370,3 +370,87 @@ def ensure_demo_compatible(
             )
         _record_result(source, report)
         return DemoCompatibilityEnsureResult(report=report, cached=False)
+
+
+_prewarm_lock = threading.Lock()
+_prewarm_pending: set[str] = set()
+_prewarm_queue: list[tuple[Path, bool]] = []
+_prewarm_worker: threading.Thread | None = None
+
+
+def _recording_active_for_prewarm() -> bool:
+    try:
+        from .demo_playback_service import demo_playback_service
+        return demo_playback_service.exit_blocker() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _run_prewarm_worker() -> None:
+    import time as _time
+
+    global _prewarm_worker
+    while True:
+        with _prewarm_lock:
+            if not _prewarm_queue:
+                _prewarm_worker = None
+                return
+            source, allow_truncated_packet_tail = _prewarm_queue[0]
+        # 正在录制 CS2/HLAE 时暂停后台预分析，避免与录制争抢 CPU、磁盘 IO 与 Python GIL。
+        if _recording_active_for_prewarm():
+            _time.sleep(2.0)
+            continue
+        with _prewarm_lock:
+            if not _prewarm_queue:
+                _prewarm_worker = None
+                return
+            source, allow_truncated_packet_tail = _prewarm_queue.pop(0)
+            key = _path_key(source)
+        try:
+            if source.is_file() and source.suffix.lower() == ".dem":
+                result = ensure_demo_compatible(
+                    source,
+                    allow_truncated_packet_tail=allow_truncated_packet_tail,
+                )
+                if not result.cached:
+                    logger.info("Background demo compatibility prewarm completed: %s", source)
+        except Exception as exc:  # noqa: BLE001 - 后台预分析失败不影响主流程
+            logger.debug("Background demo compatibility prewarm skipped for %s: %s", source, exc)
+        finally:
+            with _prewarm_lock:
+                _prewarm_pending.discard(key)
+
+
+def schedule_demo_compatibility_prewarm(
+    source_path: os.PathLike[str] | str | None,
+    *,
+    allow_truncated_packet_tail: bool = True,
+) -> bool:
+    """在后台异步执行 Demo 兼容性预分析/修复（幂等、按路径去重）。
+
+    用于 Demo 入库、缓存创建或打开分析时提前完成扫描与缓存写入，
+    避免用户点击“录制”时现场阻塞等待。
+    """
+    global _prewarm_worker
+    if not source_path:
+        return False
+    try:
+        source = Path(source_path).resolve()
+        if not source.is_file() or source.suffix.lower() != ".dem":
+            return False
+    except OSError:
+        return False
+    key = _path_key(source)
+    with _prewarm_lock:
+        if key in _prewarm_pending:
+            return False
+        _prewarm_pending.add(key)
+        _prewarm_queue.append((source, allow_truncated_packet_tail))
+        if _prewarm_worker is None or not _prewarm_worker.is_alive():
+            _prewarm_worker = threading.Thread(
+                target=_run_prewarm_worker,
+                name="demo-compat-prewarm",
+                daemon=True,
+            )
+            _prewarm_worker.start()
+    return True

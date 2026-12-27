@@ -150,23 +150,35 @@ def _set_pid_mute_windows(
 class ProcessAudioMuter:
     """Keep background CS2 processes muted in Windows Mixer without muting internal HLAE WAV capture."""
 
-    def __init__(self, set_mute=_set_pid_mute_windows, find_pid=None, find_pids=None, poll_interval: float = 0.04):
+    def __init__(
+        self,
+        set_mute=_set_pid_mute_windows,
+        find_pid=None,
+        find_pids=None,
+        poll_interval: float = 0.5,
+        recheck_interval: float = 1.5,
+    ):
         self.set_mute = set_mute
         self.find_pid = find_pid
         self.find_pids = find_pids
-        self.poll_interval = max(0.01, float(poll_interval))
+        self.poll_interval = max(0.15, float(poll_interval))
+        self.recheck_interval = max(0.5, float(recheck_interval))
         self.previous_state: dict[int, bool] = {}
         self._known_pids: set[int] = set()
+        self._muted_pids: set[int] = set()
+        self._last_check_at: float = 0.0
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def _collect_pids(self, explicit_pid: int | None = None) -> set[int]:
+    def _collect_pids(self, explicit_pid: int | None = None, *, scan_system: bool = True) -> set[int]:
         pids = set()
         with self._lock:
             if isinstance(explicit_pid, int) and explicit_pid > 0:
                 self._known_pids.add(explicit_pid)
             pids.update(self._known_pids)
+        if not scan_system and pids:
+            return pids
         if self.find_pids:
             try:
                 pids.update(_normalize_target_pids(self.find_pids()))
@@ -179,6 +191,8 @@ class ProcessAudioMuter:
                     pids.add(found)
             except Exception:
                 pass
+        with self._lock:
+            self._known_pids.update(pids)
         return pids
 
     def start(self):
@@ -206,12 +220,22 @@ class ProcessAudioMuter:
         self._thread = None
 
     def poll(self, pid: int | None = None):
-        targets = self._collect_pids(pid)
+        import time as _time
+
+        now = _time.monotonic()
+        with self._lock:
+            already_muted = bool(self._muted_pids) and (pid is None or pid in self._muted_pids)
+            if already_muted and now - self._last_check_at < self.recheck_interval:
+                return
+            need_scan = not already_muted or (now - self._last_check_at >= self.recheck_interval)
+        targets = self._collect_pids(pid, scan_system=need_scan)
         if not targets:
             return
         with self._lock:
             if not self._stop_event.is_set():
                 self.set_mute(targets, True, self.previous_state)
+                self._muted_pids.update(targets)
+                self._last_check_at = now
 
     def restore(self):
         self.stop()
@@ -221,6 +245,8 @@ class ProcessAudioMuter:
                 self.set_mute(to_unmute, False, None)
             self.previous_state.clear()
             self._known_pids.clear()
+            self._muted_pids.clear()
+            self._last_check_at = 0.0
 
 
 def _find_cs2_window_pid() -> int | None:

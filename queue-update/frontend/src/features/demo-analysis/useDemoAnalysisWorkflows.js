@@ -10,7 +10,7 @@ import {
 } from "../../utils/demoBatchFailures";
 import { freezeToDeathDraftFromClipFilter } from "../../utils/freezeToDeathRoundFilter";
 import { findLocalDemoPlayer, playerIdentityKey } from "../../utils/playerIdentity";
-import { buildPendingDemoAnalysisSpecs, demoAnalysisRoster } from "./state/analysisCache";
+import { buildPendingDemoAnalysisSpecs, demoAnalysisRoster, hasCompleteCachedDemoAnalysis } from "./state/analysisCache";
 
 const LIBRARY_PARSE_CONCURRENCY = 2;
 
@@ -74,7 +74,7 @@ export function useDemoAnalysisWorkflows({
   }
   useEffect(() => {
     setParsingByIndex(Object.fromEntries([...parseRequestsRef.current]
-      .filter(([, request]) => request.demos === uploadedDemos).map(([index]) => [index, true])));
+      .filter(([, request]) => !request.finished && request.session === sessionRef.current && request.demos === uploadedDemos).map(([index]) => [index, true])));
     setAiReviewingPlayers({});
     setAnalysisInlineProgress(null);
   }, [uploadedDemos]);
@@ -293,6 +293,7 @@ export function useDemoAnalysisWorkflows({
       }
       return { ok: false, reason };
     } finally {
+      request.finished = true;
       if (isCurrent()) {
         setParsingByIndex((previous) => {
           if (!isCurrent()) return previous;
@@ -341,7 +342,13 @@ export function useDemoAnalysisWorkflows({
       t,
       "analysis",
     );
+    const usable = demos.map(hasCompleteCachedDemoAnalysis);
+    const selectAvailable = () => {
+      const first = usable.indexOf(true);
+      if (first >= 0 && isCurrent()) setCurrentMatchIndex((index) => usable[index] ? index : first);
+    };
     if (!specs.length) {
+      selectAvailable();
       setAnalysisInlineProgress({
         active: false,
         text: failures.length ? t("app.autoParseNoUsable") : "",
@@ -385,11 +392,17 @@ export function useDemoAnalysisWorkflows({
       const filename = demos[spec.index]?.filename || `Demo ${spec.index + 1}`;
       activeNames.add(filename);
       showRunningProgress();
-      const result = await handleParseForIndex(spec.index, spec.players, context);
+      let result;
+      try {
+        result = await handleParseForIndex(spec.index, spec.players, context);
+      } catch (error) {
+        result = { ok: false, reason: demoBatchFailureMessage(error, t) };
+      }
       if (!isCurrent()) return;
       activeNames.delete(filename);
       done += 1;
       if (result?.ok) {
+        usable[spec.index] = true;
         succeeded += 1;
       } else {
         failures.push({
@@ -412,10 +425,11 @@ export function useDemoAnalysisWorkflows({
             : t("app.autoParsePartial", { succeeded, failed: failures.length }),
       });
     });
+    selectAvailable();
     if (isCurrent() && failures.length) {
       setBatchLoadError({ open: true, failed: failures, mode: "analysis" });
     }
-  }, [handleParseForIndex, setBatchLoadError, t]);
+  }, [handleParseForIndex, setBatchLoadError, setCurrentMatchIndex, t]);
   autoParseLoadedDemosRef.current = autoParseLoadedDemos;
 
   const ensurePlayerAiReview = useCallback(async (playerName, matchIndex = currentMatchIndex) => {

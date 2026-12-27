@@ -89,7 +89,7 @@ export default {
   "dock.resizeBetween": "Resize {left} and {right}",
   "actionbar.selectedOf": "/ {total} regular clips selected",
   "actionbar.selectAll": "Select all",
-  "actionbar.deselect": "Deselect",
+  "actionbar.deselect": "Clear",
   "actionbar.currentPlayerScope": "Current: {player}",
   "actionbar.addCurrentPlayerHighlights": "Queue all highlights from {player}",
   "actionbar.addCurrentPlayerFails": "Queue all fails from {player}",

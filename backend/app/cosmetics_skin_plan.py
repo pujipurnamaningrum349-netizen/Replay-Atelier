@@ -751,10 +751,8 @@ def map_item_statuses(
         if unscoped is not None:
             return unscoped
         matches = [meta for (key, _), meta in mapping.items() if key == identity]
-        # Zero-id weapons may have both T and CT plan slots after UI dual-side
-        # display + batch dedupe. Prefer any named match over empty meta (which
-        # caused the save dialog to render bare item_id64 "0").
-        return matches[0] if matches else {}
+        # Never label a failed T replacement with the CT slot (or vice versa).
+        return matches[0] if team is None and len(matches) == 1 else {}
 
     out: list[dict[str, Any]] = []
     for row in statuses or []:

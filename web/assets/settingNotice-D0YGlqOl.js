@@ -1,0 +1,1 @@
+import{f as e}from"./localeStore-DpMQIiYu.js";var t=e(()=>({notice:null}));function n(e,n=`saved`){t.setState({notice:{label:e,result:n}})}export{t as n,n as t};

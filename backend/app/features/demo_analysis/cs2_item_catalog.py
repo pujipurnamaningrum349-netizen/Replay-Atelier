@@ -172,6 +172,12 @@ def resolve_cs2_item(def_index: object, paint_index: object) -> dict[str, Any] |
     item = dict(raw)
     item["def"] = definition
     item["paint"] = paint
+    if not exact and paint > 0:
+        # A base model is useful, but its finish and preview are not evidence.
+        item.update(id=0, image="", alt_name="")
+        for lang in ("en", "zh"):
+            base = item.get("name_" + lang) or item.get("model") or str(definition)
+            item["name_" + lang] = f"{base} | #{paint}"
     item["catalog_exact"] = exact
     image_path = str(item.pop("image", "") or "")
     image_base = str(catalog.get("image_base_url") or "").rstrip("/")
@@ -708,7 +714,8 @@ def _sample_player_context(
                     "item_id": item_id,
                     "custom_name": None,
                 })
-                if observed_entry and observed_entry.get("catalog_exact"):
+                if observed_entry and (observed_entry.get("catalog_exact")
+                                       or observed_entry.get("paint_index", 0) > 0):
                     observed_entry.update({
                         "owner_steamid64": account_owner,
                         "ownership_evidence": "weapon_account_id",
@@ -1288,7 +1295,9 @@ def build_player_cosmetic_inventory(
             for entry in owner_entries.values()
             if int(entry.get("item_id") or 0) == item_id
             or (
-                int(entry.get("def_index") or 0) == int(observed_entry.get("def_index") or 0)
+                not int(entry.get("item_id") or 0)
+                and not set(entry.get("observed_teams") or []).isdisjoint(observed_entry.get("observed_teams") or [])
+                and int(entry.get("def_index") or 0) == int(observed_entry.get("def_index") or 0)
                 and int(entry.get("paint_index") or 0) == int(observed_entry.get("paint_index") or 0)
                 and entry.get("paint_seed") == observed_entry.get("paint_seed")
                 and entry.get("paint_wear") == observed_entry.get("paint_wear")
@@ -1345,14 +1354,15 @@ def build_player_cosmetic_inventory(
         if not weapon_allowed(steamid, def_index):
             continue
         owner_entries = grouped.setdefault(steamid, {})
-        # Prefer a real economy-backed finish for the same definition when present.
-        if any(
-            int(entry.get("def_index") or 0) == def_index
-            and int(entry.get("item_id") or 0) > 0
-            for entry in owner_entries.values()
-        ):
-            continue
-        owner_entries.setdefault(("default", def_index), default_entry)
+        # A T finish cannot replace an observed CT vanilla weapon.
+        covered = {
+            side for entry in owner_entries.values()
+            if int(entry.get("def_index") or 0) == def_index and int(entry.get("item_id") or 0) > 0
+            for side in entry.get("observed_teams") or []
+        }
+        remaining = [side for side in default_entry.get("observed_teams") or [] if side not in covered]
+        if remaining:
+            owner_entries.setdefault(("default", def_index), dict(default_entry, observed_teams=remaining))
 
     for steamid, definitions in starter_pistol_defs.items():
         owner_entries = grouped.setdefault(steamid, {})

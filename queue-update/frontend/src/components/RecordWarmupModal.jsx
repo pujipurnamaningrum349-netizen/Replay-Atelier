@@ -282,7 +282,7 @@ export default function RecordWarmupModal({
       if (Object.hasOwn(patch, key)) setter(patch[key]);
     }
   };
-  return <WorkspaceLayer className="z-[100] flex items-center justify-center bg-cs2-bg-overlay p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="record-warmup-title" onClick={event => {
+  return <WorkspaceLayer className="z-[100] flex items-center justify-center bg-cs2-bg-overlay p-4" role="dialog" aria-modal="true" aria-labelledby="record-warmup-title" onClick={event => {
     if (!saving && event.target === event.currentTarget) onClose();
   }}>
       <div className="flex h-[min(92vh,1000px)] w-full max-w-[min(92vw,1400px)] flex-col overflow-hidden rounded-xl border border-cs2-border-subtle bg-cs2-bg-card shadow-2xl">

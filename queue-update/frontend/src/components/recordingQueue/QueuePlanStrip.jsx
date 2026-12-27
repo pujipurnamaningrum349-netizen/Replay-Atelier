@@ -41,7 +41,14 @@ export function buildPlanBlocks(item, globalPacing, roundPlan, t, showKillSelect
   const clip = selectedQueueKillClip(item);
   const killLabel = showKillSelection ? "queue.stripCaptureSegment" : "queue.stripKill";
   const xraySuffix = (seg) => seg?.xray_override == null ? "" : (seg.xray_override ? " · 有 X 光" : " · 无 X 光");
-  if ((item.separateKills || item.killGrouping != null) && !roundPlan?.plan) return [];
+  if (
+    (item.separateKills ||
+      item.killGrouping != null ||
+      (editSegments && roundPlan && roundPlan.status !== "error")) &&
+    !roundPlan?.plan
+  ) {
+    return [];
+  }
   if (item.separateKills || (editSegments && roundPlan?.plan?.active_segments?.some((segment) => segment.pacing_key || segment.xray_override != null))) {
     const { active_segments, tick_rate } = roundPlan.plan;
     const killOrdinals = new Map(queueKillEvents(item.clipData).map(({ tick, ordinals }) => [tick, ordinals]));

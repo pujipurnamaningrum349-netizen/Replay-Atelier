@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { startWindowDrag, toggleWindowSize } from "../desktop/windowDrag";
-import { ArrowUpCircle, BarChart3, BookOpen, ListVideo, Scissors, FileText, Film, FolderOpen, Gem, GripVertical, Library, ListOrdered, Loader2, Moon, Package, PanelLeft, Pin, Settings, Sun } from "lucide-react";
+import { ArrowUpCircle, BarChart3, BookOpen, ListVideo, Scissors, FileText, FolderOpen, Gem, GripVertical, Library, ListOrdered, Loader2, Moon, Package, PanelLeft, Pin, Settings, Sun } from "lucide-react";
 import API from "../api/api";
 import { useAppShell } from "../context/AppShellContext";
 import { useT } from "../i18n/useT.js";
 import { useReplayStore } from "../features/demo-analysis/replay/replayStore";
 import { useThemeStore } from "../stores/themeStore";
-import { routeDisplayLabel, useWorkspaceNavigationStore } from "../stores/workspaceNavigationStore";
+import { preloadRoute } from "../utils/routePreload.js";
 import { FootprintsSidebarTrigger } from "./navigation/FootprintsPanel.jsx";
 const STORAGE_KEY = "cs2-insight:sidebar-layout-v2";
 const DEFAULT_WIDTH = 224;
@@ -296,6 +296,8 @@ export default function SidebarNav({
           aria-label={collapsed ? name : undefined}
           draggable={false}
           onDragStart={(event) => event.preventDefault()}
+          onPointerEnter={() => preloadRoute(path)}
+          onFocus={() => preloadRoute(path)}
           aria-disabled={guarded && disabled ? true : undefined}
           className={({ isActive }) => [
             "app-sidebar__nav-item relative flex h-9 min-w-0 flex-1 items-center rounded-lg text-[12px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.985]",
@@ -405,28 +407,6 @@ export default function SidebarNav({
 
         <div className="shrink-0 space-y-1 border-t border-cs2-border-subtle p-2">
           <FootprintsSidebarTrigger collapsed={collapsed} />
-          <a
-            href="/atelier/"
-            draggable={false}
-            aria-label="回放工坊"
-            onClick={() => {
-              try {
-                const route = useWorkspaceNavigationStore.getState().currentRoute;
-                const url = route?.pathname ? `${route.pathname}${route.search || ""}` : `${window.location.pathname || "/library"}${window.location.search || ""}`;
-                const pathOnly = route?.pathname || window.location.pathname || "/library";
-                globalThis.sessionStorage?.setItem(
-                  "cs2-insight:atelier-return-v1",
-                  JSON.stringify({ url, label: routeDisplayLabel(pathOnly, false) }),
-                );
-              } catch {
-                // Best-effort navigation return context.
-              }
-            }}
-            className={"flex h-9 items-center rounded-lg text-[12px] font-semibold text-cs2-accent transition-[background-color,color,transform] duration-150 hover:bg-cs2-accent-soft active:scale-[0.985] " + (collapsed ? "justify-center" : "gap-2.5 px-2.5")}
-          >
-            <Film className="h-4 w-4 shrink-0" />
-            {!collapsed ? <span>回放工坊</span> : null}
-          </a>
           <NavLink to="/settings" draggable={false} aria-label={collapsed ? t("nav.settings") : undefined} className={({
           isActive
         }) => ["flex h-9 items-center rounded-lg text-[12px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.985]", collapsed ? "justify-center" : "gap-2.5 px-2.5", isActive ? "bg-cs2-bg-active font-semibold text-cs2-text-primary" : "text-cs2-text-secondary hover:bg-cs2-bg-hover hover:text-cs2-text-primary"].join(" ")}>

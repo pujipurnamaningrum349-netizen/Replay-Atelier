@@ -318,7 +318,7 @@ class DemoPlaybackService:
                     session.game_seen.wait(0.25)
 
             while is_cs2_running():
-                time.sleep(0.25 if session.game_seen.is_set() else 1.0)
+                time.sleep(0.5 if session.game_seen.is_set() else 1.0)
 
             player_restoration = self._restore_player_configs(session.player_config_snapshot)
             if session.pov_enabled and session.pov_manager is not None:
@@ -415,7 +415,7 @@ class DemoPlaybackService:
             session: Optional[DemoPlaybackSession] = None
 
             try:
-                stale_status = pov_manager.status()
+                stale_status = pov_manager.status(check_running_when_clean=False)
                 if stale_status.get("needs_restore"):
                     if is_cs2_running():
                         raise DemoPlaybackCs2RunningError("CS2 is already running")
@@ -520,7 +520,7 @@ class DemoPlaybackService:
                         atelier_lightning=options.atelier_lightning,
                         atelier_snow_surfaces=options.atelier_snow_surfaces,
                     )
-                    installed_status = pov_manager.status()
+                    installed_status = pov_manager.status(check_running_when_clean=False)
                     expected_gameinfo_sha256 = str(
                         installed_status.get("original_gameinfo_sha256") or ""
                     ).strip().lower() or None

@@ -89,6 +89,11 @@ def _setup_status_obs_handshake_timeout_sec() -> float:
     return 4.0
 
 
+_ffmpeg_report_lock = threading.Lock()
+_ffmpeg_report_cache: dict[tuple[str, int, int], tuple[float, dict[str, object]]] = {}
+_FFMPEG_REPORT_TTL_SEC = 60.0
+
+
 def _configured_ffmpeg_toolkit_report(raw_path: str) -> dict[str, object]:
     from ..ffmpeg_compatibility import inspect_ffmpeg_toolkit
     from ..framemeld import probe_framemeld, supports_independent_sharpen
@@ -102,13 +107,29 @@ def _configured_ffmpeg_toolkit_report(raw_path: str) -> dict[str, object]:
             "ffmpeg_path": "",
             "framemeld_available": False,
         }
-    if not Path(raw).is_file():
+    path_obj = Path(raw)
+    try:
+        stat = path_obj.stat()
+    except OSError:
         return {
             "ok": False,
             "reason": "path_not_found",
             "ffmpeg_path": raw,
             "framemeld_available": False,
         }
+    if not path_obj.is_file():
+        return {
+            "ok": False,
+            "reason": "path_not_found",
+            "ffmpeg_path": raw,
+            "framemeld_available": False,
+        }
+    cache_key = (os.path.normcase(str(path_obj.resolve())), int(stat.st_size), int(stat.st_mtime_ns))
+    now = time.monotonic()
+    with _ffmpeg_report_lock:
+        hit = _ffmpeg_report_cache.get(cache_key)
+        if hit and now - hit[0] < _FFMPEG_REPORT_TTL_SEC:
+            return dict(hit[1])
     try:
         ffmpeg_bin = resolve_ffmpeg_binary(raw)
     except MontageComposerError:
@@ -120,7 +141,7 @@ def _configured_ffmpeg_toolkit_report(raw_path: str) -> dict[str, object]:
         }
     report = inspect_ffmpeg_toolkit(ffmpeg_bin)
     capability = probe_framemeld(ffmpeg_bin) if report.get("ok") else None
-    return {
+    result = {
         **report,
         "framemeld_available": capability is not None,
         "framemeld_sharpen_available": supports_independent_sharpen(capability),
@@ -129,6 +150,10 @@ def _configured_ffmpeg_toolkit_report(raw_path: str) -> dict[str, object]:
         "framemeld_route": capability.route if capability is not None else None,
         "framemeld_api_version": capability.api_version if capability is not None else None,
     }
+    with _ffmpeg_report_lock:
+        _ffmpeg_report_cache.clear()
+        _ffmpeg_report_cache[cache_key] = (now, dict(result))
+    return result
 
 
 def _queue_readiness(cfg):

@@ -13,6 +13,21 @@ import {
 } from "./analysisHandoff";
 import { appendLibraryFilterParams, DEFAULT_ADVANCED_FILTERS, hasActiveLibraryFilters } from "./libraryFilters";
 
+let cachedLibrarySnapshot = null;
+const demoSummaryCache = new Map();
+const demoSummaryInflight = new Map();
+const SUMMARY_CACHE_TTL_MS = 60_000;
+
+function summarySig(demo) {
+  return `${demo?.status || ""}|${demo?.parsed_at || ""}|${demo?.updated_at || ""}`;
+}
+
+export function resetDemoLibraryCache() {
+  cachedLibrarySnapshot = null;
+  demoSummaryCache.clear();
+  demoSummaryInflight.clear();
+}
+
 export function useDemoLibraryController({
   workspaceVisit,
   t,
@@ -35,16 +50,16 @@ export function useDemoLibraryController({
     setSelectedClientClipUids,
   } = analysis;
 
-  const [demoLibraryItems, setDemoLibraryItems] = useState([]);
+  const [demoLibraryItems, setDemoLibraryItems] = useState(() => cachedLibrarySnapshot?.items || []);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryScanning, setLibraryScanning] = useState(false);
   const [libraryLoadingOverlay, setLibraryLoadingOverlay] = useState(false);
   const [libraryLoadingText, setLibraryLoadingText] = useState("");
-  const [libraryPage, setLibraryPage] = useState(1);
-  const libraryPageRef = useRef(1);
+  const [libraryPage, setLibraryPage] = useState(() => cachedLibrarySnapshot?.page || 1);
+  const libraryPageRef = useRef(cachedLibrarySnapshot?.page || 1);
   const loadingSelectedDemos = useRef(false);
-  const [libraryHasNextPage, setLibraryHasNextPage] = useState(false);
-  const [libraryTotal, setLibraryTotal] = useState(null);
+  const [libraryHasNextPage, setLibraryHasNextPage] = useState(() => cachedLibrarySnapshot?.hasNextPage || false);
+  const [libraryTotal, setLibraryTotal] = useState(() => cachedLibrarySnapshot?.total ?? null);
   const [selectedLibraryDemoIds, setSelectedLibraryDemoIds] = useState(new Set());
   const [libraryDemoIdsByIndex, setLibraryDemoIdsByIndex] = useState({});
   const [libraryRename, setLibraryRename] = useState(null);
@@ -155,14 +170,21 @@ export function useDemoLibraryController({
           previous.length === items.length && JSON.stringify(previous) === JSON.stringify(items)
             ? previous : items);
         const total = typeof data.total === "number" ? data.total : null;
+        const hasNext = total != null ? offset + items.length < total : items.length === limit;
         if (total != null) {
           if (page > 1 && offset >= total) setLibraryPage(Math.max(1, Math.ceil(total / limit)));
           setLibraryTotal(total);
-          setLibraryHasNextPage(offset + items.length < total);
+          setLibraryHasNextPage(hasNext);
         } else {
           setLibraryTotal(null);
-          setLibraryHasNextPage(items.length === limit);
+          setLibraryHasNextPage(hasNext);
         }
+        cachedLibrarySnapshot = {
+          items,
+          total,
+          page,
+          hasNextPage: hasNext,
+        };
         return true;
       } catch {
         // A transient refresh failure must not discard the currently visible page.
@@ -516,6 +538,29 @@ export function useDemoLibraryController({
     ],
   );
 
+  const prefetchDemoSummary = useCallback((demo) => {
+    const id = demo?.id;
+    if (id == null || demo?.status === "indexing" || demo?.status === "pending") return;
+    const key = Number(id);
+    const sig = summarySig(demo);
+    const cached = demoSummaryCache.get(key);
+    if (cached && cached.sig === sig && Date.now() - cached.ts < SUMMARY_CACHE_TTL_MS) return;
+    if (demoSummaryInflight.has(key)) return;
+    const promise = API.post("/demos/batch-summary", { ids: [key] })
+      .then(({ data }) => {
+        const item = Array.isArray(data?.items) ? data.items.find((x) => Number(x?.id) === key) : null;
+        if (item) {
+          demoSummaryCache.set(key, { sig, item, ts: Date.now() });
+        }
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => {
+        demoSummaryInflight.delete(key);
+      });
+    demoSummaryInflight.set(key, promise);
+  }, []);
+
   const handleLoadSelectedLibraryDemos = useCallback(async (requestedIds = null, opts = {}) => {
     const { showLoadingOverlay = true, preferredPlayer = null, analysisView = null } = opts;
     const sourceIds = Array.isArray(requestedIds)
@@ -524,13 +569,39 @@ export function useDemoLibraryController({
     const ids = [...new Set(sourceIds.filter((id) => id != null))];
     if (!ids.length || loadingSelectedDemos.current || workspaceVisit?.active === false) return;
     loadingSelectedDemos.current = true;
-    if (showLoadingOverlay) {
-      setLibraryLoadingOverlay(true);
-      setLibraryLoadingText(t("app.libraryLoadingDemo"));
-    }
+    let showedOverlay = false;
     try {
       ids.sort((a, b) => Number(a) - Number(b));
-      const { data } = await API.post("/demos/batch-summary", { ids });
+      let data = null;
+      if (ids.length === 1) {
+        const onlyId = Number(ids[0]);
+        const row = demoLibraryItems.find((it) => Number(it.id) === onlyId);
+        const sig = row ? summarySig(row) : "";
+        const cached = demoSummaryCache.get(onlyId);
+        if (cached && (!sig || cached.sig === sig) && Date.now() - cached.ts < SUMMARY_CACHE_TTL_MS) {
+          data = { items: [cached.item], failed: [] };
+        } else if (demoSummaryInflight.has(onlyId)) {
+          const prefetched = await demoSummaryInflight.get(onlyId);
+          if (prefetched?.items?.length) data = prefetched;
+        }
+      }
+      if (!data) {
+        if (showLoadingOverlay) {
+          showedOverlay = true;
+          setLibraryLoadingOverlay(true);
+          setLibraryLoadingText(t("app.libraryLoadingDemo"));
+        }
+        const res = await API.post("/demos/batch-summary", { ids });
+        data = res.data;
+        if (Array.isArray(data?.items)) {
+          const now = Date.now();
+          for (const item of data.items) {
+            if (item?.id != null) {
+              demoSummaryCache.set(Number(item.id), { sig: summarySig(item), item, ts: now });
+            }
+          }
+        }
+      }
       if (workspaceVisit?.active === false) return;
       const failedItems = Array.isArray(data.failed) ? data.failed : [];
       if (!data.items?.length) {
@@ -551,7 +622,7 @@ export function useDemoLibraryController({
         const idMap = Object.fromEntries(
           loaded.map((demo, index) => [index, demo.id]),
         );
-        if (showLoadingOverlay) setLibraryLoadingOverlay(false);
+        if (showedOverlay) setLibraryLoadingOverlay(false);
         await autoParseLoadedDemosRef.current?.(loaded, idMap, failedItems);
       }
       return loaded;
@@ -574,10 +645,11 @@ export function useDemoLibraryController({
       }
     } finally {
       loadingSelectedDemos.current = false;
-      if (showLoadingOverlay) setLibraryLoadingOverlay(false);
+      if (showedOverlay) setLibraryLoadingOverlay(false);
     }
   }, [
     autoParseLoadedDemosRef,
+    demoLibraryItems,
     handleLoadDemoFromLibrary,
     workspaceVisit,
     libraryAdvFilters.ownerSteamId,
@@ -666,6 +738,7 @@ export function useDemoLibraryController({
     handleSaveLibraryRename,
     handleLoadDemoFromLibrary,
     handleLoadSelectedLibraryDemos,
+    prefetchDemoSummary,
     selectLibraryPage,
     selectAllLibraryDemos,
     clearLibrarySelection,

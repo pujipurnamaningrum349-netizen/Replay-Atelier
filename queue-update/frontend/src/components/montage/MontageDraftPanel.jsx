@@ -98,7 +98,7 @@ export default function MontageDraftPanel({ open, onClose, onOpenDraft, onDelete
 
   return (
     <>
-      <WorkspaceLayer className="z-[100] bg-black/60 backdrop-blur-sm" onClick={onClose} aria-hidden />
+      <WorkspaceLayer className="z-[100] bg-black/60" onClick={onClose} aria-hidden />
       <WorkspaceLayer className="z-[110] flex items-center justify-center p-4 sm:p-6">
         <section
           role="dialog"

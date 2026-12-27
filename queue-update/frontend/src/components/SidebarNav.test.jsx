@@ -115,10 +115,8 @@ describe("SidebarNav", () => {
   test("keeps utility actions in the sidebar", async () => {
     renderSidebar();
     expect(screen.queryByTestId("sidebar-version")).toBeNull();
-    const atelier = screen.getByRole("link", { name: "回放工坊" });
-    const settings = screen.getByRole("link", { name: /设置|Settings/ });
-    expect(atelier.getAttribute("href")).toBe("/atelier/");
-    expect(atelier.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "回放工坊" })).toBeNull();
+    expect(screen.getByRole("link", { name: /设置|Settings/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /打开日志目录|Open log folder/ }));
     await waitFor(() => expect(API.post).toHaveBeenCalledWith("config/open-logs"));
   });

@@ -224,3 +224,29 @@ test("supports continuous kill range selectors and full-round enqueue from AppSh
     useRecordingQueue.setState({ queue: [] });
   }
 });
+
+test("does not flash pre/post padding blocks while editable round plan is loading", () => {
+  useLocaleStore.setState({ locale: "zh", effectiveLocale: "zh" });
+  const item = {
+    id: "loading-flash-guard",
+    clipData: {
+      category: "highlight",
+      round: 5,
+      tick_rate: 64,
+      kill_count: 2,
+      kill_ticks: [1000, 1500],
+      victims: ["A", "B"],
+    },
+  };
+  render(
+    <QueuePlanStrip
+      item={item}
+      globalPacing={{ pre_first_sec: 3, post_last_sec: 3, max_gap_sec: 12 }}
+      canSelectKills
+      canEditSegments
+      roundPlan={{ status: "loading", plan: undefined }}
+    />,
+  );
+  expect(screen.queryByText("前留白")).toBeNull();
+  expect(screen.queryByText("后留白")).toBeNull();
+});

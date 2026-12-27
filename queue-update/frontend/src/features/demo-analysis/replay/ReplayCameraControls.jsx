@@ -14,7 +14,7 @@ export default function ReplayCameraControls({
   const percent = Math.round(Number(userZoom) * 100) || 100;
   return (
     <div
-      className={`pointer-events-auto absolute z-30 flex items-center gap-1 rounded-lg border border-cs2-border bg-cs2-bg-card/95 p-0.5 shadow-[var(--cs2-shadow-md)] backdrop-blur-sm ${className}`}
+      className={`pointer-events-auto absolute z-30 flex items-center gap-1 rounded-lg border border-cs2-border bg-cs2-bg-card/95 p-0.5 shadow-[var(--cs2-shadow-md)] ${className}`}
       role="group"
       aria-label={t("analysis.replay.mapZoom")}
     >

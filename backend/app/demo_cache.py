@@ -121,7 +121,13 @@ async def ensure_row_cached(demo_db: Any, row: dict[str, Any]) -> Path:
     if cached_raw:
         cached = Path(cached_raw)
         if cached.is_file():
-            return cached.resolve()
+            resolved = cached.resolve()
+            try:
+                from .demo_compat_service import schedule_demo_compatibility_prewarm
+                schedule_demo_compatibility_prewarm(resolved, allow_truncated_packet_tail=True)
+            except Exception:  # noqa: BLE001
+                logger.debug("Could not schedule background demo prewarm for %s", resolved, exc_info=True)
+            return resolved
 
     original = Path(str(row.get("path") or ""))
     if not original.is_file():
@@ -148,7 +154,13 @@ async def ensure_row_cached(demo_db: Any, row: dict[str, Any]) -> Path:
     row["cached_path"] = str(result.cached_path)
     if md5 and not str(row.get("content_md5") or "").strip():
         row["content_md5"] = md5
-    return result.cached_path.resolve()
+    resolved_cached = result.cached_path.resolve()
+    try:
+        from .demo_compat_service import schedule_demo_compatibility_prewarm
+        schedule_demo_compatibility_prewarm(resolved_cached, allow_truncated_packet_tail=True)
+    except Exception:  # noqa: BLE001 - 预分析不应阻断缓存解析
+        logger.debug("Could not schedule background demo prewarm for %s", resolved_cached, exc_info=True)
+    return resolved_cached
 
 
 def copy_original_to_temp_input(original: Path, cache_dir: Path) -> Path:

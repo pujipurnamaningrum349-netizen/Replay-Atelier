@@ -53,4 +53,33 @@ describe("RenderBoundary chunk recovery", () => {
       consoleErr.mockRestore();
     }
   });
+
+  test("auto-reloads once for unexpected render errors and stops within cooldown", () => {
+    const reloadSpy = vi.fn();
+    Object.defineProperty(window, "location", {
+      value: { ...window.location, reload: reloadSpy },
+      configurable: true,
+    });
+    const consoleErr = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const first = render(
+        <RenderBoundary recording={false}>
+          <Bomb message="boom" />
+        </RenderBoundary>
+      );
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("status").textContent).toContain("自动刷新恢复");
+      first.unmount();
+
+      render(
+        <RenderBoundary recording={false}>
+          <Bomb message="boom" />
+        </RenderBoundary>
+      );
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("alert").textContent).toContain("boom");
+    } finally {
+      consoleErr.mockRestore();
+    }
+  });
 });

@@ -62,6 +62,7 @@ function NoteButton({ demo, onEditRemark }) {
   </button>;
 }
 import { useT } from "../../../i18n/useT.js";
+import { normalizeTeamMetaAndRosters } from "../../../utils/teamOrder.js";
 
 /**
  * 格式化分钟数为 xx min
@@ -200,6 +201,7 @@ export function MatchListRow({
   onCreateFolder,
   onRenameFolder,
   onLoad,
+  onPrefetch,
   isLoading = false,
   loadDisabled = false,
   expectedPlayers = [],
@@ -207,7 +209,7 @@ export function MatchListRow({
   const t = useT();
 
   const result = demo.result || {};
-  const matchMeta = result.match_meta || {
+  const rawMatchMeta = result.match_meta || {
     map_name: demo.map_name,
     team_a_score: demo.team_a_score,
     team_b_score: demo.team_b_score,
@@ -218,10 +220,11 @@ export function MatchListRow({
     match_date: demo.match_date,
   };
 
-  const mapName = matchMeta.map_name || "unknown";
+  const mapName = rawMatchMeta.map_name || "unknown";
   const players = demo.players || [];
-  const teamA = players.filter(p => p.team_number === 2 || p.team === 2 || p.team === "TERRORIST");
-  const teamB = players.filter(p => p.team_number === 3 || p.team === 3 || p.team === "CT");
+  const rawTeamA = players.filter(p => p.team_number === 2 || p.team === 2 || p.team === "TERRORIST");
+  const rawTeamB = players.filter(p => p.team_number === 3 || p.team === 3 || p.team === "CT");
+  const { matchMeta, teamA, teamB } = normalizeTeamMetaAndRosters(rawMatchMeta, rawTeamA, rawTeamB);
 
   const isHighlighted = (name) => {
     if (!name) return false;
@@ -272,16 +275,12 @@ export function MatchListRow({
   );
   return (
     <div
-      className={`match-list-row group relative flex min-w-0 items-center gap-4 rounded-lg border px-4 py-2 transition-all ${loadDisabled ? 'cursor-wait' : 'cursor-pointer'} ${isSelected ? 'border-cs2-accent bg-cs2-accent/5 shadow-md shadow-cs2-accent/5' : 'border-cs2-border bg-cs2-bg-card/40 hover:border-cs2-border'}`}
+      className={`match-list-row group relative flex min-w-0 items-center gap-4 rounded-lg border px-4 py-2 transition-colors ${loadDisabled ? 'cursor-wait' : 'cursor-pointer'} ${isLoading ? 'border-cs2-accent bg-cs2-accent/5 ring-1 ring-cs2-accent/35' : isSelected ? 'border-cs2-accent bg-cs2-accent/5 shadow-md shadow-cs2-accent/5' : 'border-cs2-border bg-cs2-bg-card/40 hover:border-cs2-border'}`}
       onClick={() => !loadDisabled && onLoad?.(demo.id)}
+      onPointerEnter={() => onPrefetch?.(demo)}
+      onFocus={() => onPrefetch?.(demo)}
       aria-busy={isLoading}
     >
-      {isLoading ? (
-        <div className="delayed-feedback absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-lg bg-cs2-bg-card/90 text-[11px] font-bold text-cs2-accent backdrop-blur-[1px]" onClick={(event) => event.stopPropagation()}>
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t("app.libraryLoadingDemo")}
-        </div>
-      ) : null}
       {/* 1. 勾选 */}
       <div onClick={e => e.stopPropagation()} className="shrink-0 flex items-center gap-1">
         <input
@@ -450,13 +449,14 @@ export default function MatchCard({
   onCreateFolder,
   onRenameFolder,
   onLoad,
+  onPrefetch,
   isLoading = false,
   loadDisabled = false,
   expectedPlayers = [],
 }) {
   const t = useT();
   const result = demo.result || {};
-  const matchMeta = result.match_meta || {
+  const rawMatchMeta = result.match_meta || {
     map_name: demo.map_name,
     team_a_score: demo.team_a_score,
     team_b_score: demo.team_b_score,
@@ -467,11 +467,12 @@ export default function MatchCard({
     match_date: demo.match_date,
   };
 
-  const mapName = matchMeta.map_name || "unknown";
+  const mapName = rawMatchMeta.map_name || "unknown";
   const mapThumbnail = `/images/maps/${mapName}.webp`;
   const players = demo.players || [];
-  const teamA = players.filter(p => p.team_number === 2 || p.team === 2 || p.team === "TERRORIST");
-  const teamB = players.filter(p => p.team_number === 3 || p.team === 3 || p.team === "CT");
+  const rawTeamA = players.filter(p => p.team_number === 2 || p.team === 2 || p.team === "TERRORIST");
+  const rawTeamB = players.filter(p => p.team_number === 3 || p.team === 3 || p.team === "CT");
+  const { matchMeta, teamA, teamB } = normalizeTeamMetaAndRosters(rawMatchMeta, rawTeamA, rawTeamB);
 
   const isHighlighted = (name) => {
     if (!name) return false;
@@ -508,16 +509,12 @@ export default function MatchCard({
   );
   return (
     <div
-      className={`match-card group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-[transform,box-shadow,border-color] duration-200 ${loadDisabled ? 'cursor-wait' : 'cursor-pointer'} ${isSelected ? 'border-cs2-accent bg-cs2-accent/5 shadow-lg shadow-cs2-accent/10' : 'border-cs2-border-subtle bg-cs2-bg-card hover:-translate-y-0.5 hover:border-cs2-border hover:shadow-md'}`}
+      className={`match-card group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-[transform,box-shadow,border-color] duration-200 ${loadDisabled ? 'cursor-wait' : 'cursor-pointer'} ${isLoading ? 'border-cs2-accent bg-cs2-accent/5 ring-1 ring-cs2-accent/35' : isSelected ? 'border-cs2-accent bg-cs2-accent/5 shadow-lg shadow-cs2-accent/10' : 'border-cs2-border-subtle bg-cs2-bg-card hover:-translate-y-0.5 hover:border-cs2-border hover:shadow-md'}`}
       onClick={() => !loadDisabled && onLoad?.(demo.id)}
+      onPointerEnter={() => onPrefetch?.(demo)}
+      onFocus={() => onPrefetch?.(demo)}
       aria-busy={isLoading}
     >
-      {isLoading ? (
-        <div className="delayed-feedback absolute inset-0 z-20 flex items-center justify-center gap-2 bg-cs2-bg-card/90 text-[11px] font-bold text-cs2-accent backdrop-blur-[1px]" onClick={(event) => event.stopPropagation()}>
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t("app.libraryLoadingDemo")}
-        </div>
-      ) : null}
       {/* 顶部：地图缩略图背景（图绝对定位，文案叠在上层；比分绝对居中） */}
       <div className="match-card__hero relative h-[94px] shrink-0 w-full overflow-hidden">
         <img

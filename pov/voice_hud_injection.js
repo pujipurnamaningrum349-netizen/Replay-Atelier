@@ -5991,7 +5991,7 @@
 
     function advancedRefreshQuickOptionButtons() {
         Object.keys(advancedOptionButtons).forEach(function (key) {
-            const enabled = Boolean(advancedQuickOptions[key]);
+            const enabled = Boolean(advancedQuickOptions[key]) && !(key === "radar" && advancedHudHidden);
             advancedSetButtonText(
                 advancedOptionButtons[key],
                 advancedOptionLabels[key]
@@ -7839,6 +7839,18 @@
         advancedProfileButtons.pov = pov;
         advancedProfileButtons.demo = demo;
         advancedProfileButtons.hidden = hidden;
+        // Atelier radar control begin
+        advancedOptionLabels.radar = advancedCopy("雷达", "Radar");
+        const radarToggle = advancedCreateButton(viewRow, "", function () {
+            if (!advancedHudHidden) advancedToggleQuickOption("radar");
+        }, "76px");
+        radarToggle.style.height = "25px";
+        radarToggle.style.marginLeft = "4px";
+        radarToggle.style.paddingLeft = "2px";
+        radarToggle.style.paddingRight = "2px";
+        advancedOptionButtons.radar = radarToggle;
+        advancedRefreshQuickOptionButtons();
+        // Atelier radar control end
         pov.style.marginRight = "5px";
         demo.style.marginRight = "5px";
         hidden.style.marginRight = "0px";

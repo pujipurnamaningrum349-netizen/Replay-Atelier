@@ -443,7 +443,7 @@ export default function CommonParamsModal({
         </div>
       </div>;
   }
-  return <WorkspaceLayer className="z-[95] flex items-center justify-center bg-cs2-bg-overlay px-3 py-6 backdrop-blur-sm sm:px-4" role="dialog" aria-modal="true" aria-labelledby="common-params-title" onClick={e => {
+  return <WorkspaceLayer className="z-[95] flex items-center justify-center bg-cs2-bg-overlay px-3 py-6 sm:px-4" role="dialog" aria-modal="true" aria-labelledby="common-params-title" onClick={e => {
     if (e.target === e.currentTarget) onClose();
   }}>
       <div className="flex max-h-[min(94vh,900px)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-cs2-border bg-cs2-bg-card shadow-2xl">

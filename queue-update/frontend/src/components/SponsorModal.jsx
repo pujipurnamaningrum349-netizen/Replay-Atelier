@@ -14,7 +14,7 @@ export default function SponsorModal({ onClose }) {
 
   return (
     <WorkspaceLayer
-      className="z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+      className="z-50 flex items-center justify-center bg-black/50"
       onClick={handleBackdropClick}
     >
       <div className="relative w-full max-w-md rounded-xl border border-cs2-border bg-cs2-bg-card p-6 shadow-xl">

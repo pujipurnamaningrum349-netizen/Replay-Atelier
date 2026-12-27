@@ -226,6 +226,17 @@ async def _index_download(row: dict) -> None:
             await remember_missing_player_keyboard_input(demo_path, Path(demo_path).name, server_name)
             if not meta.get("match_date"):
                 await demo_db.update_archive_dates(row["id"])
+            # 入库完成后立即在后台做兼容性预分析，并排队执行完整分析解析，避免点击 Demo 或录制时才现场等待。
+            try:
+                from ...demo_compat_service import schedule_demo_compatibility_prewarm
+                schedule_demo_compatibility_prewarm(working, allow_truncated_packet_tail=True)
+            except Exception:  # noqa: BLE001
+                logger.debug("Could not schedule background demo prewarm for %s", working, exc_info=True)
+            try:
+                from ..demo_analysis.auto_preparse import schedule_demo_auto_analysis
+                schedule_demo_auto_analysis(row["id"], front=True)
+            except Exception:  # noqa: BLE001
+                logger.debug("Could not schedule background demo auto-analysis for %s", row["id"], exc_info=True)
         except Exception:
             logger.exception("Could not index downloaded Demo: %s", demo_path)
             await demo_db.update_status(demo_path, "error", error_msg="Demo metadata could not be read")

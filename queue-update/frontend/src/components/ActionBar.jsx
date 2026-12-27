@@ -13,7 +13,7 @@ export default function ActionBar({
   compact = false,
 }) {
   const t = useT();
-  const ghost = "inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-cs2-accent transition-colors hover:bg-cs2-bg-hover";
+  const ghost = "inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-cs2-accent transition-colors hover:bg-cs2-bg-hover disabled:cursor-not-allowed disabled:text-cs2-text-muted disabled:opacity-50 disabled:hover:bg-transparent";
   return (
     <div
       data-testid="clip-selection-action-bar"
@@ -32,7 +32,7 @@ export default function ActionBar({
           {!compact ? (
             <>
               <button type="button" onClick={onSelectAll} className={ghost}>{t("actionbar.selectAll")}</button>
-              <button type="button" onClick={onDeselectAll} className={ghost}>{t("actionbar.deselect")}</button>
+              <button type="button" disabled={!hasSelection} onClick={onDeselectAll} className={ghost}>{t("actionbar.deselect")}</button>
             </>
           ) : null}
         </div>

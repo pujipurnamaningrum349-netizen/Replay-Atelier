@@ -29,7 +29,8 @@ import RecordingControlDock from "../components/recordingQueue/RecordingControlD
 import RecordingQueueEmptyState from "../components/recordingQueue/RecordingQueueEmptyState";
 import { RecordAgainPolicyBanner } from "../components/montage/RecordAgainPolicyBanner";
 import PageContainer from "../components/PageContainer";
-import { Search, Trash2, Link2, Sparkles } from "lucide-react";
+import { Search, Trash2, Link2, Sparkles, Radio, Square, ChevronDown, ChevronUp } from "lucide-react";
+import Modal from "../components/ui/Modal.jsx";
 import { canCrossDemoMergePair, canMergePair, findMergeableGroups } from "../utils/queueKillMerge.js";
 import StartSteamButton from "../components/StartSteamButton.jsx";
 import { Segmented } from "./settings/SettingsControls.jsx";
@@ -43,6 +44,17 @@ import {
 
 const DEFAULT_CAPTURE = { engine: "obs", fps: 120, frame_layout: "source" };
 const introKey = "atelier.recording.intro.seen.v1";
+const SPLIT_RATIO_KEY = "atelier.queue.splitRatio.v2";
+const DEFAULT_SPLIT_RATIO = 0.6;
+function readSplitRatio() {
+  try {
+    const raw = Number(localStorage.getItem(SPLIT_RATIO_KEY));
+    if (Number.isFinite(raw) && raw >= 0.2 && raw <= 0.8) return raw;
+  } catch { /* ignore */ }
+  return DEFAULT_SPLIT_RATIO;
+}
+// 记住上一次 quick-check 的能力标记，避免每次切回录制队列页先闪现“前留白/后留白”本地预览。
+let cachedQueueCaps = { canSelectKills: false, canEditSegments: false };
 
 const FILTER_LABELS = {
   all: "queue.filterAllShort",
@@ -71,6 +83,62 @@ export default function RecordingQueuePage() {
   const mergeItems = useRecordingQueue((st) => st.mergeItems);
   const unmergeItem = useRecordingQueue((st) => st.unmergeItem);
   const queue = s.queue;
+  const activeBatch = useMemo(
+    () => (s.batchRecording && Array.isArray(s.activeBatch) ? s.activeBatch : []),
+    [s.batchRecording, s.activeBatch],
+  );
+  const [busyDialogOpen, setBusyDialogOpen] = useState(false);
+  const [splitRatio, setSplitRatio] = useState(readSplitRatio);
+  const [activeCollapsed, setActiveCollapsed] = useState(false);
+  const [waitingCollapsed, setWaitingCollapsed] = useState(false);
+  const [resizingSplit, setResizingSplit] = useState(false);
+  const leftPaneRef = useRef(null);
+  const prevActiveCountRef = useRef(activeBatch.length);
+  useEffect(() => {
+    if (prevActiveCountRef.current === 0 && activeBatch.length > 0) {
+      setActiveCollapsed(false);
+    }
+    prevActiveCountRef.current = activeBatch.length;
+  }, [activeBatch.length]);
+  const handleSplitPointerDown = useCallback((event) => {
+    if (event.button !== 0 || !leftPaneRef.current) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture?.(event.pointerId);
+    setResizingSplit(true);
+    let latest = splitRatio;
+    let rafId = 0;
+    const onMove = (moveEvent) => {
+      const rect = leftPaneRef.current?.getBoundingClientRect();
+      if (!rect || rect.height <= 0) return;
+      latest = Math.min(0.8, Math.max(0.2, (moveEvent.clientY - rect.top) / rect.height));
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          setSplitRatio(latest);
+        });
+      }
+    };
+    const onUp = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      setSplitRatio(latest);
+      setResizingSplit(false);
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onUp);
+      try { localStorage.setItem(SPLIT_RATIO_KEY, String(latest)); } catch { /* ignore */ }
+    };
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onUp);
+  }, [splitRatio]);
+  const resetSplitRatio = useCallback(() => {
+    setSplitRatio(DEFAULT_SPLIT_RATIO);
+    try { localStorage.setItem(SPLIT_RATIO_KEY, String(DEFAULT_SPLIT_RATIO)); } catch { /* ignore */ }
+  }, []);
 
   const selectedId = useRecordingQueue(st=>st.focusId);
   const selectedRow = useRef(null);
@@ -130,8 +198,8 @@ export default function RecordingQueuePage() {
     selectRecorder(value);
   };
   const en = locale === "en";
-  const [canSelectKills, setCanSelectKills] = useState(false);
-  const [canEditSegments, setCanEditSegments] = useState(false);
+  const [canSelectKills, setCanSelectKills] = useState(() => cachedQueueCaps.canSelectKills);
+  const [canEditSegments, setCanEditSegments] = useState(() => cachedQueueCaps.canEditSegments);
   const [steamRunning, setSteamRunning] = useState(null);
   const [checkingQuickStatus, setCheckingQuickStatus] = useState(false);
   const roundPlans = useRoundCompilationPlans(
@@ -149,8 +217,11 @@ export default function RecordingQueuePage() {
     API.get("/config/quick-check", { signal: controller.signal, timeout: 5000 }).then(({ data }) => {
       if (controller.signal.aborted) return;
       setObsConfigured(!!data?.obs_configured);
-      setCanSelectKills(data?.queue_kill_selection === true);
-      setCanEditSegments(data?.queue_segment_editing === true);
+      const nextSelect = data?.queue_kill_selection === true;
+      const nextEdit = data?.queue_segment_editing === true;
+      cachedQueueCaps = { canSelectKills: nextSelect, canEditSegments: nextEdit };
+      setCanSelectKills(nextSelect);
+      setCanEditSegments(nextEdit);
       setSteamRunning(typeof data?.steam_running === "boolean" ? data.steam_running : "unknown");
     }).catch(() => {
       if (!controller.signal.aborted) setSteamRunning("unknown");
@@ -176,15 +247,17 @@ export default function RecordingQueuePage() {
   }, [fetchQuickCheck]);
 
   useEffect(() => {
-    if (queue.length === 0) {
+    if (queue.length === 0 && activeBatch.length === 0) {
       setSelectedId(null);
       return;
     }
-    const stillThere = selectedId && queue.some((q) => q.id === selectedId);
+    const stillThere =
+      selectedId &&
+      (queue.some((q) => q.id === selectedId) || activeBatch.some((q) => q.id === selectedId));
     if (!stillThere) {
-      setSelectedId(queue[0].id);
+      setSelectedId(queue[0]?.id ?? activeBatch[0]?.id ?? null);
     }
-  }, [queue, selectedId]);
+  }, [queue, activeBatch, selectedId, setSelectedId]);
 
   const handleClear = () => {
     s.clearQueue();
@@ -201,9 +274,17 @@ export default function RecordingQueuePage() {
   const povN = useMemo(() => countPovSegments(queue), [queue]);
   const demoN = useMemo(() => uniqueDemoCount(queue), [queue]);
 
+  useEffect(() => {
+    if (!s.batchRecording && busyDialogOpen) setBusyDialogOpen(false);
+  }, [s.batchRecording, busyDialogOpen]);
+
+  const isSelectedActive = Boolean(selectedId && activeBatch.some((q) => q.id === selectedId));
   const selectedItem = useMemo(
-    () => (selectedId ? queue.find((q) => q.id === selectedId) ?? null : null),
-    [queue, selectedId]
+    () =>
+      selectedId
+        ? (queue.find((q) => q.id === selectedId) ?? activeBatch.find((q) => q.id === selectedId) ?? null)
+        : null,
+    [queue, activeBatch, selectedId],
   );
 
   const filterOptions = useMemo(() => {
@@ -448,10 +529,10 @@ export default function RecordingQueuePage() {
         <QueueGlobalPacingPanel queue={queue} saveReplayHold={s.saveReplayHold} onClose={() => setDefaultsOpen(false)} />
       ) : null}
 
-      {queue.length === 0 ? (
+      {queue.length === 0 && activeBatch.length === 0 ? (
         <section data-testid="recording-queue-list-card" className="ra-empty-queue min-h-0 flex-1 overflow-y-auto">
           {s.batchRecording ? <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl border border-cs2-border bg-cs2-bg-card text-sm">
-            <strong>{en ? "Recording" : "正在录制"} · {s.recordingEngine?.toUpperCase()} × {s.activeBatch?.length}</strong>
+            <strong>{en ? "Recording" : "正在录制"} · {s.recordingEngine?.toUpperCase()} × {activeBatch.length}</strong>
             <p className="text-xs text-cs2-text-muted">{en ? "Add more clips from the library while recording." : "可以继续去 Demo 库选片，新片段会排在当前批次之后。"}</p>
             <Link className="font-semibold text-cs2-accent" to="/library">{en ? "Open library" : "去 Demo 库选片 →"}</Link>
           </div> : <RecordingQueueEmptyState />}
@@ -459,24 +540,74 @@ export default function RecordingQueuePage() {
       ) : (
         <div className="ra-workspace flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
           <section
+            ref={leftPaneRef}
             data-testid="recording-queue-list-card"
             aria-label={t("queue.listTitle")}
-            className="flex max-h-[45vh] min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-[10px] border border-cs2-border-subtle bg-cs2-bg-card lg:max-h-none lg:w-[400px]"
+            className={
+              "flex max-h-[55vh] min-h-0 w-full shrink-0 flex-col overflow-hidden lg:max-h-none lg:w-[400px]" +
+              (resizingSplit ? " select-none" : "")
+            }
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-cs2-border-subtle px-3.5 py-2.5 text-xs text-cs2-text-muted">
-              <span className="min-w-0 truncate">
-                {filterActive ? t("queue.reorderFilterHint") : canReorder ? t("queue.reorderHintShort") : t("queue.listTitle")}
+            {/* 上小窗格：等待录制 */}
+            <div
+              data-testid="recording-waiting-queue-section"
+              style={
+                !waitingCollapsed && activeBatch.length > 0 && !activeCollapsed
+                  ? { flex: `${splitRatio} 1 0%` }
+                  : !waitingCollapsed
+                    ? { flex: "1 1 0%" }
+                    : undefined
+              }
+              className={
+                "flex min-h-0 flex-col overflow-hidden rounded-[10px] border bg-cs2-bg-card transition-colors " +
+                (activeBatch.length > 0 && queue.length > 0 && autoNext
+                  ? "border-cs2-accent/45 "
+                  : "border-cs2-border-subtle ") +
+                (waitingCollapsed ? "shrink-0" : "min-h-[120px]")
+              }
+            >
+            <div className={
+              "flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-xs text-cs2-text-muted " +
+              (activeBatch.length > 0 && queue.length > 0 && autoNext ? "bg-cs2-accent/5 " : "") +
+              (waitingCollapsed ? "" : "border-b border-cs2-border-subtle")
+            }>
+              <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-cs2-text-secondary">
+                <span className="truncate">
+                  {activeBatch.length > 0
+                    ? (en ? "Waiting to record" : "等待录制")
+                    : filterActive ? t("queue.reorderFilterHint") : canReorder ? t("queue.reorderHintShort") : t("queue.listTitle")}
+                </span>
+                {activeBatch.length > 0 && queue.length > 0 && autoNext ? (
+                  <span className="shrink-0 rounded bg-cs2-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-cs2-accent">
+                    {en ? "Auto-next" : "自动接续"}
+                  </span>
+                ) : null}
               </span>
               <span className="ml-auto shrink-0 font-mono tabular-nums">
                 {t("queue.filterCount", { shown: filteredQueue.length, total: queue.length })}
               </span>
-              <button type="button" onClick={handleClear} data-testid="clear-waiting-queue"
-                title={en ? "Remove all waiting clips. Recordings and files are kept." : "移除所有待录片段，保留当前录制和已保存文件"}
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-cs2-border px-2 font-semibold text-cs2-text-secondary transition-colors hover:border-cs2-rose-border hover:text-cs2-rose-on-surface">
-                <Trash2 size={13} aria-hidden />
-                {s.batchRecording ? (en ? "Clear waiting" : "清空待录") : (en ? "Clear all" : "一键清空")}
+              {queue.length > 0 ? (
+                <button type="button" onClick={handleClear} data-testid="clear-waiting-queue"
+                  title={en ? "Remove all waiting clips. Recordings and files are kept." : "移除所有待录片段，保留当前录制和已保存文件"}
+                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-cs2-border px-2 text-[11px] font-semibold text-cs2-text-secondary transition-colors hover:border-cs2-rose-border hover:text-cs2-rose-on-surface">
+                  <Trash2 size={12} aria-hidden />
+                  {s.batchRecording ? (en ? "Clear waiting" : "清空待录") : (en ? "Clear all" : "一键清空")}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setWaitingCollapsed((v) => !v)}
+                aria-expanded={!waitingCollapsed}
+                aria-label={waitingCollapsed ? (en ? "Expand waiting pane" : "展开等待录制") : (en ? "Collapse waiting pane" : "收起等待录制")}
+                title={waitingCollapsed ? (en ? "Expand" : "展开") : (en ? "Collapse" : "收起")}
+                data-testid="toggle-waiting-pane"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-cs2-text-secondary transition-colors hover:bg-cs2-bg-hover hover:text-cs2-text-primary"
+              >
+                {waitingCollapsed ? <ChevronDown size={14} aria-hidden /> : <ChevronUp size={14} aria-hidden />}
               </button>
             </div>
+            {!waitingCollapsed ? (
+            <>
             {(mergeableGroups.length > 0 || queue.length >= 2) && !s.batchRecording ? (
               <div
                 data-testid="queue-smart-merge-banner"
@@ -534,8 +665,20 @@ export default function RecordingQueuePage() {
               </div>
             ) : null}
             <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-              {filteredQueue.length === 0 ? (
-                <div className="flex h-40 flex-col items-center justify-center text-center">
+              {queue.length === 0 ? (
+                <div className="flex min-h-full flex-col items-center justify-center gap-2 px-4 py-4 text-center">
+                  <p className="text-xs font-medium text-cs2-text-secondary">
+                    {en ? "No waiting clips in queue" : "暂无待录任务"}
+                  </p>
+                  <p className="text-[11px] text-cs2-text-muted">
+                    {en ? "Add more clips anytime; they will wait here after the current batch." : "可前往 Demo 库继续选片，新任务会排在这里等待录制。"}
+                  </p>
+                  <Link className="text-xs font-semibold text-cs2-accent hover:underline" to="/library">
+                    {en ? "Open library →" : "去 Demo 库选片 →"}
+                  </Link>
+                </div>
+              ) : filteredQueue.length === 0 ? (
+                <div className="flex min-h-full flex-col items-center justify-center px-4 py-4 text-center">
                   <Search className="h-6 w-6 text-cs2-text-muted/40" />
                   <p className="mt-2 text-xs font-semibold text-cs2-text-secondary">{t("queue.filterEmptyTitle")}</p>
                   <p className="mt-1 text-[11px] text-cs2-text-muted">{t("queue.filterEmptyHint")}</p>
@@ -600,6 +743,134 @@ export default function RecordingQueuePage() {
                 </ul>
               )}
             </div>
+            </>
+            ) : null}
+            </div>
+
+            {/* 上下窗格拖拽分割条 / 间距 */}
+            {activeBatch.length > 0 && !activeCollapsed && !waitingCollapsed ? (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={en ? "Resize waiting and recording panes" : "拖拽调节上下窗格大小（双击重置）"}
+                title={en ? "Drag to resize · Double-click to reset" : "上下拖拽调节大小，双击恢复默认"}
+                tabIndex={0}
+                data-testid="queue-pane-resizer"
+                onPointerDown={handleSplitPointerDown}
+                onDoubleClick={resetSplitRatio}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSplitRatio((prev) => {
+                      const next = Math.min(0.8, Math.max(0.2, prev + (e.key === "ArrowUp" ? -0.05 : 0.05)));
+                      try { localStorage.setItem(SPLIT_RATIO_KEY, String(next)); } catch { /* ignore */ }
+                      return next;
+                    });
+                  }
+                }}
+                className="group flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center focus-visible:outline-none"
+              >
+                <span
+                  className={
+                    "h-1 w-10 rounded-full transition-colors " +
+                    (resizingSplit
+                      ? "bg-cs2-accent"
+                      : "bg-cs2-border group-hover:bg-cs2-accent/70 group-focus-visible:bg-cs2-accent")
+                  }
+                />
+              </div>
+            ) : (
+              <div className="h-2 shrink-0" aria-hidden />
+            )}
+
+            {/* 下小窗格：正在录制 */}
+            <div
+              data-testid="recording-active-batch-section"
+              style={
+                !activeCollapsed && activeBatch.length > 0 && !waitingCollapsed
+                  ? { flex: `${1 - splitRatio} 1 0%` }
+                  : !activeCollapsed && activeBatch.length > 0 && waitingCollapsed
+                    ? { flex: "1 1 0%" }
+                    : undefined
+              }
+              className={
+                "flex min-h-0 flex-col overflow-hidden rounded-[10px] border bg-cs2-bg-card " +
+                (activeBatch.length > 0
+                  ? "border-cs2-accent/35"
+                  : "border-cs2-border-subtle") +
+                (activeCollapsed || activeBatch.length === 0 ? " shrink-0" : " min-h-[96px]")
+              }
+            >
+              <div
+                className={
+                  "flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-xs " +
+                  (activeBatch.length > 0 ? "bg-cs2-accent/5 " : "") +
+                  (!activeCollapsed && activeBatch.length > 0 ? "border-b border-cs2-accent/20" : "")
+                }
+              >
+                <span className={"inline-flex min-w-0 items-center gap-1.5 font-semibold " + (activeBatch.length > 0 ? "text-cs2-accent" : "text-cs2-text-muted")}>
+                  <Radio size={13} className={activeBatch.length > 0 ? "shrink-0 animate-pulse" : "shrink-0 opacity-60"} aria-hidden />
+                  <span className="truncate">{en ? "Recording now" : "正在录制"}</span>
+                  <span className={
+                    "rounded px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums " +
+                    (activeBatch.length > 0 ? "bg-cs2-accent/15 text-cs2-accent" : "bg-cs2-bg-input text-cs2-text-muted")
+                  }>
+                    {activeBatch.length}
+                  </span>
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {activeBatch.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={s.recordingAbortRequested}
+                      onClick={() => void s.handleAbortBatchRecording?.()}
+                      data-testid="abort-active-batch-button"
+                      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-cs2-rose-border/70 bg-cs2-bg-card px-2 text-[11px] font-semibold text-cs2-rose-on-surface transition-colors hover:bg-cs2-rose-surface disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Square size={10} aria-hidden />
+                      {s.recordingAbortRequested ? (en ? "Stopping…" : "停止中…") : (en ? "Interrupt" : "中断")}
+                    </button>
+                  ) : null}
+                  {activeBatch.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveCollapsed((v) => !v)}
+                      aria-expanded={!activeCollapsed}
+                      aria-label={activeCollapsed ? (en ? "Expand recording pane" : "展开正在录制") : (en ? "Collapse recording pane" : "收起正在录制")}
+                      title={activeCollapsed ? (en ? "Expand" : "展开") : (en ? "Collapse" : "收起")}
+                      data-testid="toggle-active-pane"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-cs2-text-secondary transition-colors hover:bg-cs2-bg-hover hover:text-cs2-text-primary"
+                    >
+                      {activeCollapsed ? <ChevronDown size={14} aria-hidden /> : <ChevronUp size={14} aria-hidden />}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              {!activeCollapsed && activeBatch.length > 0 ? (
+                <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+                  <ul className="space-y-0.5">
+                    {activeBatch.map((it, idx) => (
+                      <li
+                        key={it.id}
+                        ref={selectedId === it.id ? selectedRow : null}
+                        className="rounded-lg"
+                      >
+                        <QueueWorkspaceRow
+                          item={it}
+                          priorityIndex={idx + 1}
+                          queueIndex={idx}
+                          activeRecording
+                          dragReorderEnabled={false}
+                          selected={selectedId === it.id}
+                          onSelect={() => setSelectedId(it.id)}
+                          globalPacing={globalPacing}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
           </section>
 
           <section
@@ -612,13 +883,16 @@ export default function RecordingQueuePage() {
               saveReplayHold={s.saveReplayHold}
               canSelectKills={canSelectKills}
               canEditSegments={canEditSegments}
-              disabled={false}
-              hasPrev={visibleIndex > 0}
-              hasNext={visibleIndex >= 0 && visibleIndex < filteredQueue.length - 1}
+              activeRecording={isSelectedActive}
+              onAbort={s.handleAbortBatchRecording}
+              abortRequested={s.recordingAbortRequested}
+              disabled={isSelectedActive}
+              hasPrev={!isSelectedActive && visibleIndex > 0}
+              hasNext={!isSelectedActive && visibleIndex >= 0 && visibleIndex < filteredQueue.length - 1}
               onPrev={() => selectRelative(-1)}
               onNext={() => selectRelative(1)}
-              onRemove={() => selectedItem && s.removeFromQueue(selectedItem.id)}
-              onUnmerge={() => selectedItem && handleUnmerge(selectedItem.id)}
+              onRemove={() => selectedItem && !isSelectedActive && s.removeFromQueue(selectedItem.id)}
+              onUnmerge={() => selectedItem && !isSelectedActive && handleUnmerge(selectedItem.id)}
             />
           </section>
         </div>
@@ -642,10 +916,14 @@ export default function RecordingQueuePage() {
         queueLength={queue.length}
         totalEstimateSec={totalEstimateSec}
         batchRecording={s.batchRecording}
-        onStart={s.batchRecording ? s.showProgress : async () => {
-          await pendingToolsSaveRef.current.catch(() => {});
-          return s.openBatchWarmup({ engine, fps: hlaeFps, frameLayout });
-        }}
+        onStart={
+          s.batchRecording
+            ? (queue.length > 0 ? () => setBusyDialogOpen(true) : s.showProgress)
+            : async () => {
+                await pendingToolsSaveRef.current.catch(() => {});
+                return s.openBatchWarmup({ engine, fps: hlaeFps, frameLayout });
+              }
+        }
         onStartBlocked={(reason) => {
           s.setProgressText?.(reason, { isError: true, loading: false, autoDismissMs: 5000 });
         }}
@@ -694,6 +972,78 @@ export default function RecordingQueuePage() {
       >
         <RecordingTools shell={s} engine={engine} trackSave={trackToolSave} />
       </RecordingControlDock>
+
+      {busyDialogOpen && s.batchRecording ? (
+        <Modal
+          open
+          fillHeight={false}
+          maxWidth="max-w-md"
+          title={en ? "Recording already in progress" : "上一批正在录制中"}
+          onClose={() => setBusyDialogOpen(false)}
+        >
+          <div className="space-y-4 px-5 py-4 text-xs text-cs2-text-secondary">
+            <p className="leading-relaxed text-cs2-text-primary">
+              {en
+                ? `There are currently ${activeBatch.length} clip(s) recording, and ${queue.length} more clip(s) waiting in the queue.`
+                : `当前上一批还有 ${activeBatch.length} 个任务正在录制中，待录队列中还有 ${queue.length} 个任务需要录制。`}
+            </p>
+            <p className="leading-relaxed text-cs2-text-muted">
+              {autoNext
+                ? (en
+                    ? "Auto-continue is currently ON. New clips will start automatically when the current batch finishes."
+                    : "已开启「录完自动接续」，当前批次结束后会自动开始录制队列中的新任务。")
+                : (en
+                    ? "Auto-continue is OFF. Waiting clips will stay in the queue until you start them manually."
+                    : "当前未开启自动接续，新任务会安心留在待录队列中，不会自动开录。")}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={s.recordingAbortRequested}
+                onClick={() => {
+                  setBusyDialogOpen(false);
+                  void s.handleAbortBatchRecording?.();
+                }}
+                className="rounded-md border border-cs2-rose-border/70 px-3 py-1.5 font-semibold text-cs2-rose-on-surface hover:bg-cs2-rose-surface disabled:opacity-50"
+              >
+                {en ? "Interrupt current" : "中断当前录制"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBusyDialogOpen(false);
+                  s.showProgress?.();
+                }}
+                className="rounded-md border border-cs2-border px-3 py-1.5 font-semibold text-cs2-text-secondary hover:border-cs2-accent hover:text-cs2-accent"
+              >
+                {en ? "View progress" : "查看进度"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateRecordingPref("autoNext", false);
+                  setBusyDialogOpen(false);
+                }}
+                className="rounded-md border border-cs2-border px-3 py-1.5 font-semibold text-cs2-text-primary hover:bg-cs2-bg-hover"
+              >
+                {en ? "Record manually later" : "稍后手动录制"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateRecordingPref("autoNext", !autoNext);
+                  setBusyDialogOpen(false);
+                }}
+                className="rounded-md bg-cs2-accent px-3 py-1.5 font-bold text-cs2-text-on-accent hover:bg-cs2-accent-light"
+              >
+                {autoNext
+                  ? (en ? "Turn off auto-continue" : "关闭自动接续")
+                  : (en ? "Auto-record when finished" : "录完自动接续")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
     </div>
     </PageContainer>
     </div>

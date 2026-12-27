@@ -7,7 +7,7 @@ export default function StartupLoadingOverlay({ phase }) {
   if (!phase) return null;
   const backend = phase === "backend";
   return (
-    <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-cs2-bg-dark/80 backdrop-blur-sm">
+    <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-cs2-bg-dark/80">
       <div className="flex flex-col items-center gap-6 rounded-2xl border border-cs2-border-subtle bg-cs2-bg-card p-8 shadow-2xl">
         <Cs2LoadingAnimation />
         <div className="flex flex-col items-center gap-2">

@@ -173,7 +173,7 @@ export default function IngestModal({ isOpen, onClose, onIngest }) {
   };
 
   return (
-    <WorkspaceLayer className="z-[100] flex items-center justify-center bg-cs2-bg-overlay px-4 py-6 backdrop-blur-sm">
+    <WorkspaceLayer className="z-[100] flex items-center justify-center bg-cs2-bg-overlay px-4 py-6">
       <div
         role="dialog"
         aria-modal="true"
@@ -182,7 +182,7 @@ export default function IngestModal({ isOpen, onClose, onIngest }) {
       >
         {ingesting ? (
           <div
-            className="absolute inset-0 z-[2] flex items-center justify-center bg-cs2-bg-card/90 p-6 backdrop-blur-[2px]"
+            className="absolute inset-0 z-[2] flex items-center justify-center bg-cs2-bg-card/90 p-6"
             aria-busy="true"
             aria-label={t("dialog.ingestIngesting")}
           >

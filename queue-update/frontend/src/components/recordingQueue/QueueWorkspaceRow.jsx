@@ -50,6 +50,7 @@ export default function QueueWorkspaceRow({
   globalPacing,
   queueIndex = 0,
   dragReorderEnabled = false,
+  activeRecording = false,
   onReorderDragStart,
   onReorderDragEnd,
 }) {
@@ -78,7 +79,11 @@ export default function QueueWorkspaceRow({
           : "border-transparent hover:bg-cs2-bg-hover",
       ].join(" ")}
     >
-      {dragReorderEnabled ? (
+      {activeRecording ? (
+        <span className="flex h-8 w-5 shrink-0 items-center justify-center" aria-hidden>
+          <span className="h-2 w-2 animate-pulse rounded-full bg-cs2-accent" />
+        </span>
+      ) : dragReorderEnabled ? (
         <div
           draggable
           onDragStart={(event) => {
@@ -118,6 +123,11 @@ export default function QueueWorkspaceRow({
             }) : "—"}
           </span>
           <span className="flex gap-1">
+            {activeRecording ? (
+              <span className="inline-flex h-[17px] items-center rounded bg-cs2-accent/15 px-1.5 text-[10px] font-semibold text-cs2-accent">
+                {t("queue.statusRecording")}
+              </span>
+            ) : null}
             {inputMissing ? (
               <span
                 data-testid="queue-input-hud-warning"
@@ -157,7 +167,7 @@ export default function QueueWorkspaceRow({
         </span>
       </button>
 
-      {item.mergedFromCount > 1 && onUnmerge ? (
+      {!activeRecording && item.mergedFromCount > 1 && onUnmerge ? (
         <button
           type="button"
           onClick={(event) => {
@@ -176,17 +186,19 @@ export default function QueueWorkspaceRow({
           {`拆回 ${item.mergedFromCount} 段`}
         </button>
       ) : null}
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onRemove();
-        }}
-        className="rounded p-1 text-cs2-text-secondary transition-colors hover:bg-cs2-rose-surface hover:text-cs2-rose-on-surface"
-        aria-label={t("queue.rowRemoveAriaLabel")}
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
+      {!activeRecording ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+          className="rounded p-1 text-cs2-text-secondary transition-colors hover:bg-cs2-rose-surface hover:text-cs2-rose-on-surface"
+          aria-label={t("queue.rowRemoveAriaLabel")}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
     </div>
   );
 }

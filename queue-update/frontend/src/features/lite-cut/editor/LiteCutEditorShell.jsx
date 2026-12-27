@@ -1438,7 +1438,7 @@ export default function LiteCutEditorShell({
   if (ffmpegGate.loading) {
     return (
       <div
-        className="flex h-full items-center justify-center bg-cs2-bg-page"
+        className="delayed-feedback flex h-full items-center justify-center bg-cs2-bg-page"
         aria-busy="true"
         aria-label={t("montage.ffmpegChecking")}
       >
@@ -1465,7 +1465,7 @@ export default function LiteCutEditorShell({
 
   if (loading && !projectId) {
     return (
-      <div className="flex h-full items-center justify-center bg-cs2-bg-page text-sm text-cs2-text-muted">
+      <div className="delayed-feedback flex h-full items-center justify-center bg-cs2-bg-page text-sm text-cs2-text-muted">
         {t("liteCut.project.loading")}
       </div>
     );

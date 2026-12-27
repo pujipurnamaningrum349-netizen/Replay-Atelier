@@ -13,14 +13,15 @@ function useHarness() {
   const [parsed, setParsed] = useState([{ players: { same: player("A") } }]);
   const [rounds, setRounds] = useState({});
   const [progress, setProgress] = useState("");
+  const [index, setIndex] = useState(0);
   const flow = useDemoAnalysisWorkflows({
     t, uploadedDemos: demos, setUploadedDemos: setDemos, parsedMatches: parsed, setParsedMatches: setParsed,
-    currentMatchIndex: 0, selectedPlayers: { 0: ["same"] }, aiMode: true,
+    currentMatchIndex: index, setCurrentMatchIndex: setIndex, navigate: vi.fn(), setSelectedPlayers: vi.fn(), setActivePlayerTabs: vi.fn(), setLibraryDemoIdsByIndex: vi.fn(), selectedPlayers: { 0: ["same"] }, aiMode: true,
     freezeToDeathRoundsByMatch: rounds, setFreezeToDeathRoundsByMatch: setRounds,
     libraryDemoIdsByIndex: {}, setProgressText: setProgress, setSelectedClientClipUids: vi.fn(),
     autoParseLoadedDemosRef: { current: null }, setBatchLoadError: vi.fn(),
   });
-  return { ...flow, parsed, progress, switchDemo: () => {
+  return { ...flow, index, parsed, progress, switchDemo: () => {
     setDemos([{ filename: "match.dem", path: "B/match.dem" }]);
     setParsed([{ players: { same: player("B") } }]);
   }};
@@ -60,4 +61,33 @@ it("ignores errors from requests invalidated by reset", async () => {
   expect(result.current.analysisInlineProgress).toBeNull();
   expect(result.current.progress).toBe("");
   expect(result.current.parsingByIndex).toEqual({});
+});
+
+it("keeps the second demo at its original index after a failure and unlocks retry", async () => {
+  const { result } = renderHook(useHarness);
+  const demos = ["bad.dem", "good.dem"].map(filename => ({filename, players:["same"]}));
+  API.post.mockResolvedValueOnce({data:{uploads:demos}})
+    .mockRejectedValueOnce(new Error("bad"))
+    .mockResolvedValueOnce({data:{players:{same:player("ok")}}});
+  await act(async () => { await result.current.handleUpload(["bad.dem", "good.dem"]); });
+  expect(result.current.index).toBe(1);
+  expect(result.current.parsed[0]).toBeNull();
+  expect(result.current.parsed[1].demo_filename).toBe("good.dem");
+  expect(result.current.parsingByIndex).toEqual({});
+  expect(result.current.parsing).toBe(false);
+});
+
+it("releases all loading flags when every demo fails, then accepts another batch", async () => {
+  const { result } = renderHook(useHarness);
+  const uploads = ["a.dem","b.dem"].map(filename => ({filename, players:["same"]}));
+  API.post.mockResolvedValueOnce({data:{uploads}})
+    .mockRejectedValueOnce(new Error("a")).mockRejectedValueOnce(new Error("b"));
+  await act(async () => { await result.current.handleUpload(["a.dem","b.dem"]); });
+  expect(result.current.parsingByIndex).toEqual({});
+  expect(result.current.parsing).toBe(false);
+  expect(result.current.analysisInlineProgress?.active).toBeFalsy();
+  API.post.mockResolvedValueOnce({data:{uploads:[uploads[0]]}})
+    .mockResolvedValueOnce({data:{players:{same:player("retry")}}});
+  await act(async () => { await result.current.handleUpload(["a.dem"]); });
+  expect(result.current.parsed[0].players.same.clips[0].clip_id).toBe("retry");
 });

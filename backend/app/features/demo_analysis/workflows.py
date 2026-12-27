@@ -29,10 +29,14 @@ async def run_library_demo_analyze(
     target_players: list[str],
     freeze_to_death_rounds: Optional[list[int]] = None,
     locale: str = "zh",
-) -> dict:
+    *,
+    background: bool = False,
+) -> Optional[dict]:
     # Working-cache path is for file I/O; demo_files.path remains the DB join key.
     working_path = os.fspath(dem_path)
     row = await demo_db.get_demo_by_id(demo_id)
+    prev_status = str(row.get("status") or "loaded") if row else "loaded"
+    prev_parsed_at = row.get("parsed_at") if row else None
     library_path = str(row.get("path") or "").strip() if row else ""
     if not library_path:
         library_path = working_path
@@ -44,6 +48,8 @@ async def run_library_demo_analyze(
         )
     )
     if not target_players:
+        if background:
+            return None
         raise HTTPException(400, "target_players 不能为空")
     # PlayerSelect already indexed the roster at ingest. Analyze must not start
     # a second DemoParser scan just to refresh demo_player_stats.
@@ -54,7 +60,8 @@ async def run_library_demo_analyze(
             demo_id,
             idx.get("error"),
         )
-    await demo_db.update_status(library_path, "parsing", error_msg=None, parsed_at=None)
+    if not background:
+        await demo_db.update_status(library_path, "parsing", error_msg=None, parsed_at=None)
     players_out: dict = {}
     analysis_workspace = None
     try:
@@ -93,12 +100,19 @@ async def run_library_demo_analyze(
             )
     except Exception as e:
         code = demo_failure_code(e, "analysis")
+        if background:
+            logger.debug("Background library demo parse failed demo_id=%s path=%s: %s", demo_id, working_path, e)
+            await demo_db.update_status(library_path, prev_status if prev_status in {"loaded", "done"} else "loaded", error_msg=None, parsed_at=prev_parsed_at)
+            return None
         logger.error("Library demo parse failed demo_id=%s path=%s: %s", demo_id, working_path, e)
         await demo_db.update_status(library_path, "error", error_msg=code, parsed_at=None)
         await demo_library_hub.notify("parse_error")
         raise HTTPException(500, error_detail(code)) from e
 
     if not players_out:
+        if background:
+            await demo_db.update_status(library_path, prev_status if prev_status in {"loaded", "done"} else "loaded", error_msg=None, parsed_at=prev_parsed_at)
+            return None
         code = "DEMO_ANALYSIS_EMPTY"
         await demo_db.update_status(library_path, "error", error_msg=code, parsed_at=None)
         await demo_library_hub.notify("parse_error")
@@ -134,6 +148,9 @@ async def run_library_demo_analyze(
         )
         await demo_db.update_status(library_path, "done", error_msg=None, parsed_at=utc_now_iso())
     except Exception as e:
+        if background:
+            logger.debug("Background library demo commit failed demo_id=%s path=%s: %s", demo_id, library_path, e)
+            return None
         code = demo_failure_code(e, "save")
         logger.exception("Library demo result commit failed demo_id=%s path=%s", demo_id, library_path)
         await demo_db.update_status(library_path, "error", error_msg=code, parsed_at=None)

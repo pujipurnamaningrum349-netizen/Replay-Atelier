@@ -2,7 +2,7 @@ import { useT } from "../i18n/useT.js";
 import { BookOpen } from "lucide-react";
 import AnnouncementBanner from "./guide/AnnouncementBanner.jsx";
 import { useAppShell } from "../context/AppShellContext";
-import { FaqAccordion, FeatureCards, QuickStart, SetupChecklist } from "./guide/GuideSections.jsx";
+import { FaqAccordion, FeatureCards, FeatureHighlights, QuickStart, SetupChecklist } from "./guide/GuideSections.jsx";
 import "./guide/guide.css";
 
 export default function GuidePage() {
@@ -28,6 +28,7 @@ export default function GuidePage() {
         <div className="flex flex-col gap-6">
           <SetupChecklist />
           <QuickStart />
+          <FeatureHighlights />
           <FeatureCards />
           <FaqAccordion />
         </div>

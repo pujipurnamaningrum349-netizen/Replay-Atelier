@@ -534,14 +534,30 @@ async def batch_demo_summary(body: BatchSummaryBody):
         row = dict(row)
         if row.get("result_error"):
             raise ValueError(str(row["result_error"]))
-        # Materialize working cache for legacy rows (no / stale cached_path).
-        await library_working_demo_path(row)
         dem_path = str(row.get("path") or "")
+        cached_players = row.get("players") or None
+        if cached_players:
+            # 已有玩家名单时立即返回，避免现场复制百兆级 Demo 文件阻塞「载入分析」。
+            async def _warm_in_background(row_copy: dict, did: int) -> None:
+                try:
+                    working = await library_working_demo_path(row_copy)
+                    from ...demo_compat_service import schedule_demo_compatibility_prewarm
+                    schedule_demo_compatibility_prewarm(working, allow_truncated_packet_tail=True)
+                    if str(row_copy.get("status") or "") == "loaded":
+                        from ..demo_analysis.auto_preparse import schedule_demo_auto_analysis
+                        schedule_demo_auto_analysis(did, front=True)
+                except Exception:  # noqa: BLE001
+                    logger.debug("Background warm skipped for demo_id=%s", did, exc_info=True)
+
+            asyncio.create_task(_warm_in_background(dict(row), demo_id))
+        else:
+            # 仅在缺少缓存名单时同步准备 working copy。
+            await library_working_demo_path(row)
         roster_lookup = await get_or_index_demo_roster(
             demo_id,
             dem_path,
             parse_semaphore=sem,
-            cached_rows=row.get("players") or None,
+            cached_rows=cached_players,
         )
         if roster_lookup.get("error"):
             raise ValueError(str(roster_lookup["error"]))
@@ -689,7 +705,12 @@ async def get_demo_players(demo_id: int):
     if not row:
         raise HTTPException(404, f"Demo not found: {demo_id}")
     dem_path = await library_working_demo_path(row)
-    await asyncio.to_thread(ensure_demo_compatible, dem_path)
+    # 玩家名单读取不依赖兼容性重写；立即转到后台预分析，避免阻塞打开 Demo 页面。
+    from ...demo_compat_service import schedule_demo_compatibility_prewarm
+    schedule_demo_compatibility_prewarm(dem_path, allow_truncated_packet_tail=True)
+    if str(row.get("status") or "") == "loaded":
+        from ..demo_analysis.auto_preparse import schedule_demo_auto_analysis
+        schedule_demo_auto_analysis(demo_id, front=True)
     match_meta = {
         "map_name": row.get("map_name"),
         "total_rounds": row.get("total_rounds"),
@@ -713,6 +734,8 @@ async def analyze_demo_from_library(demo_id: int, req: DemoAnalyzeRequest):
     if not row:
         raise HTTPException(404, f"Demo not found: {demo_id}")
     dem_path = await library_working_demo_path(row)
+    from ...demo_compat_service import schedule_demo_compatibility_prewarm
+    schedule_demo_compatibility_prewarm(dem_path, allow_truncated_packet_tail=True)
     out = await run_library_demo_analyze(
         demo_id,
         dem_path,
@@ -864,6 +887,14 @@ async def batch_ingest_demos(body: BatchIngestBody):
                 server_name if isinstance(server_name, str) else None,
             )
             ingested += 1
+            try:
+                from ...demo_compat_service import schedule_demo_compatibility_prewarm
+                from ..demo_analysis.auto_preparse import schedule_demo_auto_analysis
+                working = await library_working_demo_path(row)
+                schedule_demo_compatibility_prewarm(working, allow_truncated_packet_tail=True)
+                schedule_demo_auto_analysis(demo_id, front=True)
+            except Exception:  # noqa: BLE001
+                logger.debug("Could not schedule auto-analysis after batch ingest demo_id=%s", demo_id, exc_info=True)
         except Exception as exc:  # noqa: BLE001
             logger.exception("Ingest persist failed demo_id=%s path=%s", demo_id, dem_path)
             failed.append({"demo_id": demo_id, "filename": row.get("filename", ""), "error": str(exc)})

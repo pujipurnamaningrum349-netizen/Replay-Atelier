@@ -9,6 +9,14 @@ import { isFreezeToDeathCompilation } from "../utils/freezeToDeathRoundFilter";
 export const RoundCompilationPlansContext = createContext({});
 export const useRoundCompilationPlan = (item) => useContext(RoundCompilationPlansContext)[item?.id];
 
+// 跨页面保留已计算的录制计划缓存，切回录制队列时立即展示，避免反复闪出“正在计算录制计划…”。
+const globalPlanCache = new Map();
+const MAX_GLOBAL_PLAN_CACHE = 128;
+
+export function resetRoundCompilationPlanCache() {
+  globalPlanCache.clear();
+}
+
 function isSegmentEditableClip(clip) {
   if (!clip || typeof clip !== "object") return false;
   if (clip.free_range || isRoundTimelineRoundClip(clip)) return false;
@@ -23,7 +31,6 @@ function isSegmentEditableClip(clip) {
 export function useRoundCompilationPlans(queue, globalPacing, uploadedDemos, parsedMatches, demoLibraryItems, editableItemId = null) {
   const [results, setResults] = useState({});
   const [revision, setRevision] = useState(0);
-  const cache = useRef(new Map());
   const lastEditable = useRef(null);
   const specs = useMemo(() => queue.filter((item) =>
     isFreezeToDeathCompilation(item.clipData) || usesGroupedReplays(item) || item.separateKills
@@ -54,7 +61,7 @@ export function useRoundCompilationPlans(queue, globalPacing, uploadedDemos, par
   useEffect(() => {
     const spec = specs.find(entry => entry.editable);
     if (!spec) return;
-    const result = results[spec.key] || cache.current.get(spec.key);
+    const result = results[spec.key] || globalPlanCache.get(spec.key);
     if (result?.status === "ready") {
       lastEditable.current = { id: spec.id, eventKey: spec.eventKey, plan: result.plan };
     }
@@ -67,7 +74,7 @@ export function useRoundCompilationPlans(queue, globalPacing, uploadedDemos, par
       while (cursor < current.length && !controller.signal.aborted) {
         const spec = current[cursor++];
         if (!spec.dto) continue;
-        let result = cache.current.get(spec.key);
+        let result = globalPlanCache.get(spec.key);
         if (!result) {
           try {
             // Only retry the read-only preview. Superseded edits and invalid DTOs must stay cancelled.
@@ -82,8 +89,10 @@ export function useRoundCompilationPlans(queue, globalPacing, uploadedDemos, par
             });
             if (!Array.isArray(data?.active_segments) || !Number.isFinite(data.estimated_duration_sec)) throw new Error("Invalid plan");
             result = { status: "ready", plan: data };
-            cache.current.set(spec.key, result);
-            if (cache.current.size > 64) cache.current.delete(cache.current.keys().next().value);
+            globalPlanCache.set(spec.key, result);
+            if (globalPlanCache.size > MAX_GLOBAL_PLAN_CACHE) {
+              globalPlanCache.delete(globalPlanCache.keys().next().value);
+            }
           } catch {
             result = { status: "error", errorKey: "ftd.planFailed" };
           }
@@ -93,15 +102,15 @@ export function useRoundCompilationPlans(queue, globalPacing, uploadedDemos, par
         }
       }
     }
-    setResults({});
     for (let n = 0; n < Math.min(4, current.length); n++) void worker();
     return () => controller.abort();
   }, [signature, revision]);
   return Object.fromEntries(specs.map((spec) => {
     if (spec.errorKey) return [spec.id, { status: "error", errorKey: spec.errorKey }];
     const last = lastEditable.current;
-    const plan = spec.editable && last?.id === spec.id && last.eventKey === spec.eventKey ? last.plan : undefined;
-    const result = results[spec.key] || cache.current.get(spec.key) || { status: "loading", plan };
+    // 切换合并模式、勾选击杀或调整留白时，在后端新 plan 返回前保留上一份 plan，避免闪现“前留白/后留白”占位块。
+    const plan = spec.editable && last?.id === spec.id ? last.plan : undefined;
+    const result = results[spec.key] || globalPlanCache.get(spec.key) || { status: "loading", plan };
     return [spec.id, { ...result, retry: () => setRevision((n) => n + 1) }];
   }));
 }

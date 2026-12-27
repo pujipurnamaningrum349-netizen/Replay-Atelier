@@ -92,7 +92,7 @@ export default function LiteCutProjectStartPage({ projects = [], loading = false
             </div>
 
             <div className="mt-3 max-h-[430px] space-y-2 overflow-y-auto pr-1">
-              {loading && recentProjects.length === 0 ? <div className="flex items-center justify-center gap-2 rounded-xl border border-cs2-border-subtle py-12 text-xs text-cs2-text-muted"><Loader2 className="h-4 w-4 animate-spin" />{t("liteCut.project.loading")}</div> : null}
+              {loading && recentProjects.length === 0 ? <div className="delayed-feedback flex items-center justify-center gap-2 rounded-xl border border-cs2-border-subtle py-12 text-xs text-cs2-text-muted"><Loader2 className="h-4 w-4 animate-spin" />{t("liteCut.project.loading")}</div> : null}
               {!loading && recentProjects.length === 0 ? <div className="rounded-xl border border-dashed border-cs2-border px-5 py-12 text-center"><p className="text-sm font-semibold text-cs2-text-secondary">{t("liteCut.project.startEmpty")}</p><p className="mt-2 text-[11px] text-cs2-text-muted">{t("liteCut.project.startEmptyHint")}</p></div> : null}
               {recentProjects.map((project) => (
                 <div key={project.id} className="group flex w-full items-center rounded-xl border border-cs2-border-subtle bg-cs2-surface-1/50 hover:border-cs2-accent/45 hover:bg-cs2-bg-hover">

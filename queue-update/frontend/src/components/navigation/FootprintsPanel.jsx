@@ -206,7 +206,7 @@ function RecentFootprintsStripRouter({ className = "", compact = false, appShell
   return (
     <section
       ref={stripRef} data-testid="recent-footprints-strip" data-compact={compact}
-      className={`shrink-0 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/90 px-3 py-2 shadow-sm backdrop-blur-md ${className}`}
+      className={`shrink-0 rounded-xl border border-cs2-border-subtle bg-cs2-bg-card/[0.97] px-3 py-2 shadow-sm ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">

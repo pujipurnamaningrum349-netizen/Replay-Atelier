@@ -70,7 +70,7 @@ function ContextualReturnActionsInner({ sourceItem, forceShowAnalysis }) {
     });
   };
 
-  const pillClass = "inline-flex shrink-0 h-7 items-center gap-1.5 rounded-full border border-cs2-border-subtle bg-cs2-bg-elevated/90 px-2.5 text-xs font-semibold text-cs2-text-primary backdrop-blur-md transition-[border-color,color,background-color,transform] duration-150 hover:border-cs2-accent/60 hover:text-cs2-accent active:scale-[0.98]";
+  const pillClass = "inline-flex shrink-0 h-7 items-center gap-1.5 rounded-full border border-cs2-border-subtle bg-cs2-bg-elevated/95 px-2.5 text-xs font-semibold text-cs2-text-primary transition-[border-color,color,background-color,transform] duration-150 hover:border-cs2-accent/60 hover:text-cs2-accent active:scale-[0.98]";
 
   return (
     <nav data-testid="workspace-returns" aria-label={en ? "Back navigation" : "页面返回"}

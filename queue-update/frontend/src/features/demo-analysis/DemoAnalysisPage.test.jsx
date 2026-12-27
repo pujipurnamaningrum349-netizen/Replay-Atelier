@@ -379,6 +379,19 @@ describe("DemoAnalysisPage Insight Agent flow", () => {
     expect(avatarFrame?.textContent).toContain("Z");
   });
 
+  test("opens a completed match after another demo failed", () => {
+    renderPage(buildShell({
+      uploadedDemos: [{filename:"one.dem"}, {filename:"two.dem"}],
+      matchTabsData: [
+        {filename:"one.dem", parsed:true},
+        {filename:"two.dem", parsed:false},
+      ],
+      analysisInlineProgress: {active:false, text:"partial"},
+    }));
+    expect(screen.getByRole("button", {name:"2D 回放"})).toBeTruthy();
+    expect(screen.queryByText("partial")?.closest('[aria-busy="true"]')).toBeFalsy();
+  });
+
   test("keeps batch parsing inside the upload box until every demo is ready", () => {
     const shell = buildShell({
       parsingByIndex: { 0: true },
@@ -1260,7 +1273,7 @@ describe("DemoAnalysisPage Insight Agent flow", () => {
     const selectAll = screen.getByRole("button", { name: "全选" });
     fireEvent.click(selectAll);
     expect(shell.handleSelectAll).toHaveBeenCalledWith(shell.clips);
-    const deselectAll = screen.getByRole("button", { name: "取消" });
+    const deselectAll = screen.getByRole("button", { name: "清空" });
     const addPlayerHighlights = screen.getByRole("button", { name: "ZywOo 的全部高光入队" });
     const addPlayerFails = screen.getByRole("button", { name: "ZywOo 的全部下饭入队" });
     expect(selectAll.closest('[data-testid="analysis-main-panel"]')).toBeTruthy();

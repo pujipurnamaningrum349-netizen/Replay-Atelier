@@ -44,11 +44,26 @@ export default function DemoUpload({ onUpload, loading = false, loadingText = ""
   );
 
   const handleDrop = useCallback(
-    (e) => {
+    async (e) => {
       e.preventDefault();
       setDragOver(false);
       if (loading) return;
-      validateAndUpload(e.dataTransfer.files);
+      const files = Array.from(e.dataTransfer.files);
+      const bridge = window.electron?.resolveDroppedFilePaths ? window.electron : desktopBridge;
+      if (!bridge?.resolveDroppedFilePaths || partitionDemFiles(files).invalid.length) {
+        validateAndUpload(files);
+        return;
+      }
+      let paths;
+      try {
+        paths = await bridge?.resolveDroppedFilePaths?.(files);
+      } catch {
+        // Browser uploads still work without a native path resolver.
+      }
+      const matched = Array.isArray(paths) && paths.length === files.length
+        && paths.every((path, i) => typeof path === "string"
+          && /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(path) && entryName(path) === files[i].name);
+      validateAndUpload(matched ? paths : files);
     },
     [loading, validateAndUpload]
   );

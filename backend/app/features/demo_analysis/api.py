@@ -5,7 +5,6 @@ from __future__ import annotations
 import uuid
 import asyncio
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Any, Optional
 
@@ -292,6 +291,8 @@ async def parse_demo_multi(
 
     try:
         dem_path = await resolve_uploaded_demo_path_async(path or filename)
+        from ...demo_compat_service import schedule_demo_compatibility_prewarm
+        schedule_demo_compatibility_prewarm(dem_path, allow_truncated_packet_tail=True)
         results_by_player = await asyncio.to_thread(
             analyze_multi_isolated,
             str(dem_path),
@@ -339,36 +340,39 @@ class BatchParseRequest(BaseModel):
 async def parse_demo_batch(req: BatchParseRequest):
     """
     批量解析：``paths`` 为上传后返回的绝对路径或 ``UPLOAD_DIR`` 下的文件名。
-    使用线程池并行调用 ``DemoAnalyzer.analyze``，顺序与 ``paths`` 一致。
+    最多同时解析两项。matches 的 demo_index 与 failed 的 index 均对应原始 paths 下标。
     """
     from ...demo_parse_isolation import IsolatedParseError
-
-    resolved: list[Path] = []
-    for p in req.paths:
-        resolved.append(await resolve_uploaded_demo_path_async(p))
 
     target = (req.target_player or "").strip()
     if not target:
         raise HTTPException(400, "target_player 不能为空")
 
-    workers = min(8, max(1, len(resolved)))
-    loop = asyncio.get_running_loop()
+    slots = asyncio.Semaphore(2)
 
-    def run_one(path_str: str) -> dict:
-        return analyze_demo_sync(path_str, target, req.freeze_to_death_rounds)
+    async def analyze(index, path):
+        async with slots:
+            try:
+                resolved = await resolve_uploaded_demo_path_async(path)
+                result = await asyncio.to_thread(
+                    analyze_demo_sync, str(resolved), target, req.freeze_to_death_rounds
+                )
+                return resolved, dict(result)
+            except Exception as exc:
+                logger.warning("Batch demo %d failed: %s", index, exc)
+                code = (demo_failure_code(exc, "analysis") if isinstance(exc, IsolatedParseError)
+                        else "DEMO_ANALYSIS_FAILED")
+                return None, {"index": index, "filename": Path(path).name, "code": code}
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        tasks = [loop.run_in_executor(pool, run_one, str(p)) for p in resolved]
-        try:
-            raw_matches: list[dict] = await asyncio.gather(*tasks)
-        except IsolatedParseError as e:
-            logger.error("Batch Demo parse failed: %s", e)
-            raise HTTPException(500, error_detail(demo_failure_code(e, "analysis"))) from e
-
+    results = await asyncio.gather(*(analyze(i, p) for i, p in enumerate(req.paths)))
     cfg = load_config()
     matches_out: list[dict] = []
-    for dem_path, response in zip(resolved, raw_matches):
-        response = dict(response)
+    failed = []
+    for index, (dem_path, response) in enumerate(results):
+        if dem_path is None:
+            failed.append(response)
+            continue
+        response["demo_index"] = index
         response["demo_path"] = str(dem_path)
         response["demo_filename"] = dem_path.name
         if cfg.ai_mode and cfg.llm.api_key:
@@ -385,7 +389,7 @@ async def parse_demo_batch(req: BatchParseRequest):
                 logging.error("AI review failed for %s: %s", dem_path.name, e)
         matches_out.append(response)
 
-    return {"matches": matches_out}
+    return {"matches": matches_out, "failed": failed}
 
 @router.post("/api/demo/player-review")
 async def review_demo_player(req: PlayerAnalysisReviewRequest):

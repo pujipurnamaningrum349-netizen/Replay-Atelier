@@ -513,6 +513,7 @@ export default function DemoLibraryPage() {
                   onRenameFolder={handleRenameFolder}
                   onEditRemark={setRemarkEditor}
                   onLoad={(id) => void handleOpenAnalysis(id)}
+                  onPrefetch={s.prefetchDemoSummary}
                   isLoading={openingDemoId === it.id}
                   loadDisabled={openingDemoId !== null || it.status === "indexing"}
                   expectedPlayers={expectedPlayers}
@@ -552,6 +553,7 @@ export default function DemoLibraryPage() {
                   onRenameFolder={handleRenameFolder}
                   onEditRemark={setRemarkEditor}
                   onLoad={(id) => void handleOpenAnalysis(id)}
+                  onPrefetch={s.prefetchDemoSummary}
                   isLoading={openingDemoId === it.id}
                   loadDisabled={openingDemoId !== null || it.status === "indexing"}
                   expectedPlayers={expectedPlayers}

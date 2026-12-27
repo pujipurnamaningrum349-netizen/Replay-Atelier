@@ -5,6 +5,7 @@ import DemoUpload from "./DemoUpload.jsx";
 
 const desktopBridgeMock = vi.hoisted(() => ({
   chooseDemoFiles: vi.fn(),
+  resolveDroppedFilePaths: vi.fn(),
 }));
 
 vi.mock("../desktop/desktopBridge.js", () => ({
@@ -13,6 +14,18 @@ vi.mock("../desktop/desktopBridge.js", () => ({
 }));
 
 describe("DemoUpload", () => {
+  test.each([
+    [["C:/a.dem", "C:/b.dem"], true],
+    [["C:/b.dem", "C:/a.dem"], false],
+    [["C:/a.dem"], false],
+  ])("uses only ordered, complete dropped paths %j", async (paths, local) => {
+    const files = [new File(["a"], "a.dem"), new File(["b"], "b.dem")];
+    desktopBridgeMock.resolveDroppedFilePaths.mockResolvedValueOnce(paths);
+    const onUpload = vi.fn();
+    render(<DemoUpload onUpload={onUpload} />);
+    fireEvent.drop(screen.getByRole("button"), {dataTransfer:{files}});
+    await waitFor(() => expect(onUpload).toHaveBeenCalledWith(local ? paths : files));
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.clearAllMocks();

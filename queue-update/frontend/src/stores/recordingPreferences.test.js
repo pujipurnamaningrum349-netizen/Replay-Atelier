@@ -65,3 +65,18 @@ it("plays all tones at a stronger peak and interrupts the previous preview", asy
   playChime();
   expect(nodes).toHaveLength(count);
 });
+
+it("defaults autoNext to false and migrates implicit legacy true", async () => {
+  const key = "atelier.recording.preferences.v1";
+  expect((await import("./recordingPreferences")).useRecordingPreferences.getState().autoNext).toBe(false);
+
+  vi.resetModules();
+  localStorage.setItem(key, JSON.stringify({ autoNext: true }));
+  const migrated = (await import("./recordingPreferences")).useRecordingPreferences;
+  expect(migrated.getState().autoNext).toBe(false);
+
+  migrated.getState().update("autoNext", true);
+  expect(migrated.getState().autoNextExplicit).toBe(true);
+  vi.resetModules();
+  expect((await import("./recordingPreferences")).useRecordingPreferences.getState().autoNext).toBe(true);
+});

@@ -4733,6 +4733,33 @@ def add_advanced_playback_track_to_payload(
     }
 
 
+def _add_playback_radar_control(source: bytes) -> bytes:
+    """Upgrade the bundled pre-button template in memory, preserving its other controls."""
+    anchor = b"        advancedProfileButtons.hidden = hidden;"
+    if (source.count(anchor) != 1 or b"advancedOptionButtons.radar" in source
+            or b"advancedQuickOptions.radar" not in source
+            or b"function advancedToggleQuickOption(" not in source):
+        return source
+    button = """
+        // Atelier radar control begin
+        advancedOptionLabels.radar = advancedCopy("雷达", "Radar");
+        const radarToggle = advancedCreateButton(viewRow, "", function () {
+            if (!advancedHudHidden) advancedToggleQuickOption("radar");
+        }, "76px");
+        radarToggle.style.height = "25px";
+        radarToggle.style.marginLeft = "4px";
+        radarToggle.style.paddingLeft = "2px";
+        radarToggle.style.paddingRight = "2px";
+        advancedOptionButtons.radar = radarToggle;
+        advancedRefreshQuickOptionButtons();
+        // Atelier radar control end""".encode("utf-8")
+    return source.replace(anchor, anchor + button, 1).replace(
+        b"const enabled = Boolean(advancedQuickOptions[key]);",
+        b'const enabled = Boolean(advancedQuickOptions[key]) && !(key === "radar" && advancedHudHidden);',
+        1,
+    )
+
+
 def inject_voice_payload(template_vpk: bytes, payload: bytes, *, obs_control=None) -> bytes:
     """Replace the compiled Panorama payload and rebuild the VPK with fresh CRCs.
 
@@ -4751,6 +4778,8 @@ def inject_voice_payload(template_vpk: bytes, payload: bytes, *, obs_control=Non
         if begin < 0 or end < 0:
             raise DemoVoiceHudError("voice HUD template data markers were not found")
         data = data_source[:begin + len(VOICE_DATA_BEGIN)] + payload + data_source[end:]
+        if not obs_control:
+            data = _add_playback_radar_control(data)
         if obs_control:
             from .recording.obs_controller import compose_recording_controller
             from .recording.obs_observer import compose_obs_observer

@@ -90,7 +90,7 @@ export default function RecordingBlockedDialog({
       : configRecoveryNeeded;
   return (
     <WorkspaceLayer
-      className="z-[120] flex items-center justify-center bg-black/70 px-4 py-6 backdrop-blur-sm"
+      className="z-[120] flex items-center justify-center bg-black/70 px-4 py-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="recording-blocked-title"

@@ -107,6 +107,8 @@ const ALL_TABS = NAV_GROUPS.flatMap(group => group.items);
 const VALID_TAB_KEYS = new Set(ALL_TABS.map(tab => tab.key));
 // These tabs save on their own, so the page-level save bar never appears there.
 const SELF_SAVING_TABS = new Set(["game-resources", "clip-tags"]);
+let cachedSettingsConfig = null;
+
 function resolveTabFromSearch(searchParams) {
   const tab = searchParams.get("tab");
   return tab && VALID_TAB_KEYS.has(tab) ? tab : "general";
@@ -197,9 +199,12 @@ export default function SettingsPage() {
   const setHideInputNotice = useQueueNotices((s) => s.setHidden);
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [config, setConfig] = useState(null);
-  const [savedConfig, setSavedConfig] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState(() => cachedSettingsConfig);
+  const [savedConfig, setSavedConfig] = useState(() => cachedSettingsConfig);
+  const [loading, setLoading] = useState(() => !cachedSettingsConfig);
+  useEffect(() => {
+    if (savedConfig) cachedSettingsConfig = savedConfig;
+  }, [savedConfig]);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState(null);
   const [slowSave, setSlowSave] = useState(false);
@@ -402,6 +407,7 @@ export default function SettingsPage() {
           data
         } = await API.get("config");
         if (!cancelled) {
+          cachedSettingsConfig = data;
           setConfig(data);
           setSavedConfig(data);
         }
@@ -1097,6 +1103,7 @@ export default function SettingsPage() {
               {loading && <Loader2 className="h-5 w-5 animate-spin text-cs2-accent" aria-hidden />}
               {t(loading ? "app.loadingPage" : "settings.loadConfigFailed")}
             </section> : <>
+            <div key={activeTab} className="ra-tab-enter">
             {activeTab === "clip-tags" && <ClipTagPreferences search={search} />}
 
             {/* ======================== General ======================== */}
@@ -1461,6 +1468,7 @@ export default function SettingsPage() {
 
             {/* ======================== Recording presets ======================== */}
             {activeTab === "recording" && <RecordingParamsPage embedded onRegisterSave={registerRecordingSave} onRegisterDiscard={registerRecordingDiscard} onSaveUiChange={updateRecordingSaveUi} />}
+            </div>
 
             {showSaveBar ? <div data-testid="settings-save-footer-card" role="status" className="sticky bottom-4 z-10 mt-7 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-cs2-border bg-cs2-bg-elevated py-2 pl-4 pr-2 shadow-lg">
                 <p className="flex min-w-0 items-center gap-2 text-[13px]">

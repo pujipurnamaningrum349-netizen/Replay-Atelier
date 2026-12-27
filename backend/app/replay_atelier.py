@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .demo_playback_service import (
@@ -27,6 +27,7 @@ from .demo_playback_service import (
 )
 from .env_utils import get_data_dir, load_config
 from .pov_hud_manager import PovHudError
+from .recording_background import ProcessAudioMuter
 from .runtime_session import runtime_session_dependency
 from .studio_game_models import available_game_models, model_output
 from .studio_game_weather import weather_profile
@@ -50,7 +51,18 @@ jobs_lock = threading.Lock()
 encode_slot = threading.Lock()
 auto_lock = threading.Lock()
 auto_runs: dict[Path, RenderJob | None] = {}
+capture_audio: dict[Path, ProcessAudioMuter] = {}
 encode_shutdown = threading.Event()
+
+
+async def restore_capture_audio(run: Path) -> None:
+    # The game quits as soon as it gets "ok" or "stop". Keep the guard
+    # registered until restore finishes, even if the client reconnects.
+    guard = capture_audio.get(run)
+    if guard is not None:
+        await asyncio.to_thread(guard.restore)
+        if capture_audio.get(run) is guard:
+            del capture_audio[run]
 
 
 def studio_data() -> Path:
@@ -393,7 +405,10 @@ def render_frames(
 @router.get("/")
 def studio_page(request: Request):
     require_local_request(request)
-    return FileResponse(STUDIO_ASSETS / "index.html", headers={"Cache-Control": "no-store"})
+    index_file = STUDIO_ASSETS / "index.html"
+    if not index_file.is_file():
+        return RedirectResponse(url="/library", status_code=307)
+    return FileResponse(index_file, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/status")
@@ -610,11 +625,9 @@ def automatic_capture_script(config: dict, folder: Path, demo_name: str, endpoin
 
 
 def ensure_cs2_stopped():
-    task = subprocess.run(
-        ["tasklist", "/fo", "csv", "/nh", "/fi", "IMAGENAME eq cs2.exe"],
-        capture_output=True, text=True, errors="replace", timeout=10, creationflags=NO_WINDOW,
-    )
-    if task.returncode or any(row and row[0].lower() == "cs2.exe" for row in csv.reader(task.stdout.splitlines())):
+    from .cs2_config_backup import is_cs2_running
+
+    if is_cs2_running():
         raise HTTPException(409, "请先关闭正在运行的 CS2。")
 
 
@@ -735,6 +748,7 @@ async def capture_finished(websocket: WebSocket, identifier: str, run_id: str):
             demo_playback_service.confirm_game_started(launch.get("session_id"))
             while not (run / "receipt.json").is_file():
                 if (run / "stop").is_file():
+                    await restore_capture_audio(run)
                     await websocket.send_text("stop")
                     break
                 try:
@@ -758,6 +772,7 @@ async def capture_finished(websocket: WebSocket, identifier: str, run_id: str):
                 raise ValueError("invalid take path")
             takes[str(index)] = source.name
         receipt = run / "receipt.json"
+        await restore_capture_audio(run)
         if not receipt.is_file():
             save_capture_json(receipt, takes)
         elif json.loads(receipt.read_text(encoding="utf-8")) != takes:

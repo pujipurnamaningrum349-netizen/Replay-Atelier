@@ -1,6 +1,7 @@
 import { isAtelierBuild } from "./utils/atelierBuild";
 import { analysisContextFromRecord, resolveAnalysisPlayerKey } from "./utils/recordAgain";
 import { useOpenRecordingEditor } from "./hooks/useOpenRecordingEditor";
+import { registerRoutePreloader } from "./utils/routePreload.js";
 import { useVisitActive, useWorkspaceOverlays } from "./hooks/useWorkspaceOverlays";
 import { useAutomaticUpdates } from "./hooks/useAutomaticUpdates";
 import FirstSetupNotice from "./components/FirstSetupNotice";
@@ -87,22 +88,61 @@ function lazyWithRetry(importer) {
   });
 }
 
-const GuidePage = lazyWithRetry(() => import("./pages/GuidePage"));
-const DemoLibraryPage = lazyWithRetry(() => import("./features/demo-library/DemoLibraryPage"));
-const DemoAnalysisPage = lazyWithRetry(() => import("./features/demo-analysis/DemoAnalysisPage"));
-const RecordingQueuePage = lazyWithRetry(() => import("./pages/RecordingQueuePage"));
-const MontageWorkbenchPage = lazyWithRetry(() => import("./pages/MontageWorkbenchPage"));
-const GeneratedMediaPage = lazyWithRetry(() => import("./pages/GeneratedMediaPage"));
-const LiteCutEditorPage = lazyWithRetry(() => import("./features/lite-cut/pages/LiteCutEditorPage"));
-const LiteCutExportPage = lazyWithRetry(() => import("./features/lite-cut/pages/LiteCutExportPage"));
-const RecordingParamsPage = lazyWithRetry(() => import("./pages/RecordingParamsPage"));
-const SettingsPage = lazyWithRetry(() => import("./pages/SettingsPage"));
-const PlayerGameConfigPage = lazyWithRetry(() => import("./pages/PlayerGameConfigPage"));
-const MatchHistoryPage = lazyWithRetry(() => import("./pages/MatchHistoryPage"));
-const ObsAiTuningPreviewPage = lazyWithRetry(() => import("./pages/ObsAiTuningPreviewPage"));
-const ObsAiEntryPreviewPage = lazyWithRetry(() => import("./pages/ObsAiEntryPreviewPage"));
-const CosmeticsWorkshopPage = lazyWithRetry(() => import("./features/cosmetics-workshop/CosmeticsWorkshopPage"));
-const GetProPage = lazyWithRetry(() => import("./pages/GetProPage"));
+const guideImporter = () => import("./pages/GuidePage");
+const demoLibraryImporter = () => import("./features/demo-library/DemoLibraryPage");
+const demoAnalysisImporter = () => import("./features/demo-analysis/DemoAnalysisPage");
+const recordingQueueImporter = () => import("./pages/RecordingQueuePage");
+const montageWorkbenchImporter = () => import("./pages/MontageWorkbenchPage");
+const generatedMediaImporter = () => import("./pages/GeneratedMediaPage");
+const liteCutEditorImporter = () => import("./features/lite-cut/pages/LiteCutEditorPage");
+const liteCutExportImporter = () => import("./features/lite-cut/pages/LiteCutExportPage");
+const recordingParamsImporter = () => import("./pages/RecordingParamsPage");
+const settingsImporter = () => import("./pages/SettingsPage");
+const playerGameConfigImporter = () => import("./pages/PlayerGameConfigPage");
+const matchHistoryImporter = () => import("./pages/MatchHistoryPage");
+const obsAiTuningPreviewImporter = () => import("./pages/ObsAiTuningPreviewPage");
+const obsAiEntryPreviewImporter = () => import("./pages/ObsAiEntryPreviewPage");
+const cosmeticsWorkshopImporter = () => import("./features/cosmetics-workshop/CosmeticsWorkshopPage");
+const getProImporter = () => import("./pages/GetProPage");
+
+const ROUTE_IMPORTERS = [
+  ["/", guideImporter],
+  ["/library", demoLibraryImporter],
+  ["/analysis", demoAnalysisImporter],
+  ["/queue", recordingQueueImporter],
+  ["/montage", montageWorkbenchImporter],
+  ["/generated-media", generatedMediaImporter],
+  ["/lite-cut", liteCutEditorImporter],
+  ["/lite-cut/export", liteCutExportImporter],
+  ["/params", recordingParamsImporter],
+  ["/settings", settingsImporter],
+  ["/player-game-config", playerGameConfigImporter],
+  ["/match-history", matchHistoryImporter],
+  ["/obs-ai-preview", obsAiTuningPreviewImporter],
+  ["/obs-ai-entry-preview", obsAiEntryPreviewImporter],
+  ["/cosmetics-workshop", cosmeticsWorkshopImporter],
+  ["/pro", getProImporter],
+];
+for (const [routePath, importer] of ROUTE_IMPORTERS) {
+  registerRoutePreloader(routePath, importer);
+}
+
+const GuidePage = lazyWithRetry(guideImporter);
+const DemoLibraryPage = lazyWithRetry(demoLibraryImporter);
+const DemoAnalysisPage = lazyWithRetry(demoAnalysisImporter);
+const RecordingQueuePage = lazyWithRetry(recordingQueueImporter);
+const MontageWorkbenchPage = lazyWithRetry(montageWorkbenchImporter);
+const GeneratedMediaPage = lazyWithRetry(generatedMediaImporter);
+const LiteCutEditorPage = lazyWithRetry(liteCutEditorImporter);
+const LiteCutExportPage = lazyWithRetry(liteCutExportImporter);
+const RecordingParamsPage = lazyWithRetry(recordingParamsImporter);
+const SettingsPage = lazyWithRetry(settingsImporter);
+const PlayerGameConfigPage = lazyWithRetry(playerGameConfigImporter);
+const MatchHistoryPage = lazyWithRetry(matchHistoryImporter);
+const ObsAiTuningPreviewPage = lazyWithRetry(obsAiTuningPreviewImporter);
+const ObsAiEntryPreviewPage = lazyWithRetry(obsAiEntryPreviewImporter);
+const CosmeticsWorkshopPage = lazyWithRetry(cosmeticsWorkshopImporter);
+const GetProPage = lazyWithRetry(getProImporter);
 
 const DEFAULT_CS2_EXTRA_LAUNCH_ARGS = "-fullscreen";
 
@@ -1840,7 +1880,7 @@ export default function App() {
             }} />}
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {libraryLoadingOverlay && (
-            <div className="delayed-feedback absolute inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-[1px]">
+            <div className="delayed-feedback absolute inset-0 z-[120] flex items-center justify-center bg-black/55">
               <div className="mx-4 flex max-w-md flex-col items-center gap-3 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card px-6 py-5 text-center shadow-2xl">
                 <Cs2LoadingAnimation />
                 <DemoLoadingCopy detail={libraryLoadingText} aiEnabled={aiMode} compact />
@@ -1855,6 +1895,7 @@ export default function App() {
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <RenderBoundary route={location.pathname} recording={batchRecording}>
               <Suspense fallback={<div role="status" className="delayed-feedback flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm text-cs2-text-secondary"><Cs2LoadingAnimation />{t("app.loadingPage")}</div>}>
+              <div key={location.pathname} className="ra-page-enter flex min-h-0 flex-1 flex-col overflow-hidden">
               <Routes>
                 <Route path="/" element={<GuidePage />} />
                 <Route path="/library" element={<DemoLibraryPage />} />
@@ -1878,6 +1919,7 @@ export default function App() {
                 <Route path="/obs-ai-preview" element={<ObsAiTuningPreviewPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              </div>
               </Suspense>
               </RenderBoundary>
             </div>

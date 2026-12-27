@@ -18,7 +18,7 @@ export default function BatchLoadErrorModal({ open, failed = [], mode = "load", 
 
   return (
     <WorkspaceLayer
-      className="z-[90] flex items-center justify-center bg-black/60 px-3 py-6 backdrop-blur-[1px]"
+      className="z-[90] flex items-center justify-center bg-black/60 px-3 py-6"
       role="dialog"
       aria-modal="true"
     >

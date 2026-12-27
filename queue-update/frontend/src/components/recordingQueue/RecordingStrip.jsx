@@ -14,7 +14,7 @@ export default function RecordingStrip({ engine, count, waiting, notice, dismiss
       <Radio size={15} className="animate-pulse text-cs2-accent"/>
       <strong className="text-cs2-text-primary">{engine.toUpperCase()} · {stopping ? (en?"Stopping":"正在停止") : (en?"Recording":"正在录制")} × {count}</strong>
       <Link className="hover:text-cs2-accent" to="/queue">{en?"Waiting":"待录"} {waiting}</Link>
-      <label className="ml-auto flex cursor-pointer items-center gap-1.5"><input type="checkbox" className="accent-cs2-accent" checked={p.autoNext} onChange={e=>p.update("autoNext",e.target.checked)}/>{en?"Auto-start next":"自动接续"}</label>
+      <label className={"ml-auto flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors " + (p.autoNext ? "bg-cs2-accent/15 font-semibold text-cs2-accent" : "text-cs2-text-secondary hover:text-cs2-text-primary")}><input type="checkbox" className="accent-cs2-accent" checked={p.autoNext} onChange={e=>p.update("autoNext",e.target.checked)}/>{en?"Auto-start next":"自动接续"}</label>
       <button className={action} onClick={open}>{en?"Progress":"查看进度"}</button>
     </> : <>
       {notice.outcome==="success" ? <CircleCheck size={15} className="text-cs2-emerald-on-surface"/> : <CircleAlert size={15} className="text-cs2-amber-on-surface"/>}
