@@ -254,6 +254,8 @@ describe("ExperimentalPovSection POV recovery", () => {
       { value: "default", label: "原始地图材质（不替换）" },
       { value: "waxed_reflection", label: "打蜡反光倒影" },
       { value: "rain", label: "下雨（武器带水滴）" },
+      { value: "snow", label: "下雪" },
+      { value: "sleet", label: "雨夹雪" },
     ]);
     expect(screen.queryByRole("combobox", { name: "录制天气效果" })).toBeNull();
     expect(onSkyboxChange).not.toHaveBeenCalled();

@@ -38,6 +38,7 @@ import { labelTag } from "../../utils/tagDescriptions";
 import { getClipRoundLabel } from "../../utils/montageUtils";
 import { MontageFolderButton, MontageVideoActions, MontageVideoInfo } from "./MontageVideoFile.jsx";
 import { applyMontageVideoChange } from "./montageWorkbenchUtils.js";
+import { RetakeButton } from "../recordingQueue/RetakeDialog";
 import RecordedVideoRow from "./RecordedVideoRow.jsx";
 import { PlayerChoice } from "../settings/DesktopPreferences.jsx";
 import SelectMenu from "../ui/SelectMenu.jsx";
@@ -344,11 +345,11 @@ function DeleteConfirmDialog({ count, onConfirm, onCancel, fileOnly = false }) {
 }
 
 /* ─── 主 Dialog ─── */
-export default function MontageHistoryPanel({ open, onClose, onVideosChanged, layout = "overlay" }) {
+export default function MontageHistoryPanel({ open, onClose, onVideosChanged, collectionsOnly = false, locateId = null, layout = "overlay" }) {
   const t = useT();
   const isPage = layout === "page";
-  const title = t(isPage ? "nav.generatedMedia" : "montage.historyTitle");
-  const [view, setView] = useState(HISTORY_VIEWS[isPage ? 1 : 0]);
+  const title = t(collectionsOnly ? "nav.collections" : isPage ? "nav.generatedMedia" : "montage.historyTitle");
+  const [view, setView] = useState(HISTORY_VIEWS[collectionsOnly ? 3 : isPage ? 1 : 0]);
   const en = useLocaleStore(s => s.effectiveLocale) === "en";
   const [sorts, setSorts] = useState(readMediaSort);
   const sort = isPage && view.id !== "collections" ? sorts[view.id] : (isPage ? sorts.recorded : null);
@@ -363,7 +364,9 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
     try { localStorage.setItem(sortKey + sortBucket, JSON.stringify(next)); } catch { /* Session only. */ }
   }
   const initialSourceId = HISTORY_VIEWS[isPage ? 1 : 0].id;
-  const initialCached = historyCache.get(initialSourceId);
+  const initialCached = locateId ? null : historyCache.get(initialSourceId);
+  const pendingLocation = useRef(locateId);
+  const [missingTarget, setMissingTarget] = useState(false);
   const [items, setItems] = useState(() => initialCached?.items || []);
   const [folder, setFolder] = useState(() => initialCached?.folder || "");
   const glass = useGlass(open);
@@ -432,6 +435,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
           limit: fetchLimit, offset: fetchOffset,
           ...sort,
           ...(dataSourceId === "recorded" && { existing_only: true }),
+          ...(locateId && view.id === "recorded" && { locate_id: locateId }),
           ...(dataSourceId === "exports" && { hide_missing: true, ...(isPage && { status: "done" }) }),
           ...(dataSourceId === "folder" && category && { category }),
         },
@@ -440,7 +444,9 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
       if (controller.signal.aborted) return;
       if (!Array.isArray(data?.items)) throw new Error("Invalid media list");
       const rows = data.items.filter(row => row && ["string", "number"].includes(typeof row.id));
-      setItems(rows);
+      const extra = locateId && view.id === "recorded" && data.located?.id === locateId;
+      const displayedRows = extra ? [...rows, data.located] : rows;
+      setItems(displayedRows);
       const nextTotal = data.total ?? data.items?.length ?? 0;
       setTotal(nextTotal);
       let nextCategories = null;
@@ -465,10 +471,20 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
           folder: nextFolder ?? prev?.folder ?? "",
         });
       }
-      setPage(pageIdx);
+      if (pendingLocation.current && view.id === "recorded") {
+        const index = displayedRows.findIndex(row => Number(row.id) === pendingLocation.current);
+        pendingLocation.current = null;
+        setMissingTarget(index < 0);
+        setPage(index < 0 ? 0 : Math.floor(index / PAGE_SIZE));
+      } else {
+        setPage(pageIdx);
+        if (locateId && view.id === "recorded") {
+          setMissingTarget(!(extra || rows.some(row => Number(row.id) === locateId)));
+        }
+      }
       setSelectedIds(previous => {
         if (!previous.size) return previous;
-        const remaining = new Set(rows.filter(row => previous.has(row.id)).map(row => row.id));
+        const remaining = new Set(displayedRows.filter(row => previous.has(row.id)).map(row => row.id));
         return remaining.size === previous.size ? previous : remaining;
       });
     } catch {
@@ -476,7 +492,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [dataSourceId, dataSourceRoute, category, isPage, sort, useClientRecordedFilter, syncFromVideoCategories]);
+  }, [dataSourceId, dataSourceRoute, category, isPage, sort, useClientRecordedFilter, syncFromVideoCategories, locateId, view.id]);
 
   useEffect(() => {
     if (open) void load(0);
@@ -647,7 +663,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
   if (!open) return null;
 
   const Heading = isPage ? "h1" : "h2";
-  const visibleViews = isPage ? [HISTORY_VIEWS[1], HISTORY_VIEWS[3], HISTORY_VIEWS[2]] : HISTORY_VIEWS;
+  const visibleViews = isPage ? [HISTORY_VIEWS[1], HISTORY_VIEWS[2]] : HISTORY_VIEWS.slice(0, 3);
   const content = (
         <section
           className={isPage
@@ -692,7 +708,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
           </header>
 
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-cs2-border px-6 py-2">
-            <div role="group" aria-label={title} className="flex flex-wrap gap-1 rounded-lg border border-cs2-border-subtle bg-cs2-bg-input/80 p-0.5">
+            {!collectionsOnly && <div role="group" aria-label={title} className="flex flex-wrap gap-1 rounded-lg border border-cs2-border-subtle bg-cs2-bg-input/80 p-0.5">
               {visibleViews.map((tab) => (
                 <button
                   key={tab.id}
@@ -708,7 +724,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
                     : t(isPage && tab.id === "exports" ? "montage.generatedExports" : tab.label)}
                 </button>
               ))}
-            </div>
+            </div>}
             {sort && <div className="flex flex-wrap items-center gap-3 text-xs text-cs2-text-secondary">
               <PlayerChoice compact />
               <div className="flex items-center gap-2 sm:border-l sm:border-cs2-border sm:pl-3">
@@ -831,6 +847,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
                       </span>
                     </label>
                     <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                      {someSelected && <RetakeButton disabled={batchBusy} records={filteredRecorded.filter(r=>selectedIds.has(r.id))}/>}
                       <button
                         type="button"
                         disabled={batchBusy || !someSelected}
@@ -1035,6 +1052,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
                       </span>
                     </label>
                     <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                      {someSelected && <RetakeButton disabled={batchBusy} records={filteredRecorded.filter(r=>selectedIds.has(r.id))}/>}
                       <button
                         type="button"
                         disabled={batchBusy || !someSelected}
@@ -1110,6 +1128,11 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
 
           {loadError ? <p role="alert" className="px-6 pt-3 text-xs text-cs2-rose-on-surface">{t("montage.videoLoadError")}</p> : null}
 
+          {missingTarget && !loadError && view.id === "recorded" && (
+            <p role="status" className="px-6 pt-3 text-xs text-cs2-amber-on-surface">
+              {en ? "This recording is no longer available. It may have been moved or deleted." : "找不到这条素材，文件可能已移动或删除。"}
+            </p>
+          )}
           {/* 列表 */}
           {deleteError && <p role="alert" className="whitespace-pre-line px-6 py-2 text-sm text-cs2-rose-on-surface">{deleteError}</p>}
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
@@ -1164,6 +1187,7 @@ export default function MontageHistoryPanel({ open, onClose, onVideosChanged, la
                   )}>
                     <RecordedVideoRow
                       item={item}
+                      located={view.id === "recorded" && Number(item.id) === locateId}
                       categories={categories}
                       selected={selectedIds.has(item.id)}
                       onToggleSelect={colManageMode ? toggleSelect : undefined}

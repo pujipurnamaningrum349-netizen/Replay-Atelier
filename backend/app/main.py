@@ -162,10 +162,10 @@ async def lifespan(_: FastAPI):
             watcher = application_state.demo_watcher
             await watcher.start()
             await resume_watched_downloads()
-            # 启动后留出缓冲时间让界面先秒开，再在后台低优先级预解析最近未分析的 Demo。
+            # 启动后留出缓冲时间让界面先秒开，再在后台低优先级预解析库中未分析和过期的 Demo。
             await asyncio.sleep(8.0)
             from .features.demo_analysis.auto_preparse import schedule_unanalyzed_library_demos
-            await schedule_unanalyzed_library_demos(limit=5)
+            await schedule_unanalyzed_library_demos()
 
         watch_task = asyncio.create_task(initialize_demo_watch())
     from .pov_hud_manager import try_restore_stale_pov_on_startup

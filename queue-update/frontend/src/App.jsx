@@ -51,6 +51,7 @@ import {
   DEFAULT_RECORDING_WEATHER_EFFECT,
   normalizeRecordingWeatherEffectId,
   RAIN_RECORDING_WEATHER_EFFECT,
+  usesRainSkybox,
 } from "./utils/recordingWeatherEffect.js";
 import { useDemoAnalysisWorkflows } from "./features/demo-analysis/useDemoAnalysisWorkflows";
 import { useDemoLibraryController } from "./features/demo-library/useDemoLibraryController";
@@ -112,6 +113,7 @@ const ROUTE_IMPORTERS = [
   ["/queue", recordingQueueImporter],
   ["/montage", montageWorkbenchImporter],
   ["/generated-media", generatedMediaImporter],
+  ["/collections", generatedMediaImporter],
   ["/lite-cut", liteCutEditorImporter],
   ["/lite-cut/export", liteCutExportImporter],
   ["/params", recordingParamsImporter],
@@ -883,12 +885,12 @@ export default function App() {
     const body = {
       recording_map_material: nextMaterial,
       recording_weather_effect: nextWeather,
-      ...(nextWeather === RAIN_RECORDING_WEATHER_EFFECT ? { recording_skybox: "default" } : {}),
+      ...(usesRainSkybox(nextWeather) ? { recording_skybox: "default" } : {}),
     };
     await API.put("config", body);
     setRecordingMapMaterial(nextMaterial);
     setRecordingWeatherEffect(nextWeather);
-    if (nextWeather === RAIN_RECORDING_WEATHER_EFFECT) {
+    if (usesRainSkybox(nextWeather)) {
       setRecordingSkybox("default");
     }
     setSavedMapAppearanceDefaults({ mapMaterial: nextMaterial, weatherEffect: nextWeather });
@@ -1904,6 +1906,7 @@ export default function App() {
                 <Route path="/demo-analysis-preview" element={<Navigate to="/analysis" replace />} />
                 <Route path="/queue" element={<RecordingQueuePage key={location.state?.editRecording ? location.key : "queue"} />} />
                 <Route path="/montage" element={<MontageWorkbenchPage />} />
+                <Route path="/collections" element={<GeneratedMediaPage collectionsOnly />} />
                 <Route path="/generated-media" element={<GeneratedMediaPage />} />
                 <Route path="/lite-cut" element={<LiteCutEditorPage />} />
                 <Route path="/lite-cut/editor" element={<Navigate to="/lite-cut" replace />} />

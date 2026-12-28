@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, BarChart3, Check, Layers, Library, Loader2, Play, RefreshCw, Users } from "lucide-react";
 import { DEFAULT_RECORDING_SKYBOX, normalizeRecordingSkyboxId, recordingSkyboxDisplayName } from "../../utils/recordingSkybox.js";
 import {
+  mapfxOptions,
   applyRecordingMapAppearanceSelection,
   DEFAULT_RECORDING_MAP_APPEARANCE,
   RAIN_RECORDING_MAP_APPEARANCE,
@@ -94,6 +95,8 @@ function AnalysisMapMaterialControl({ s, t, en }) {
   }, [open]);
 
   const optionMeta = {
+    ...Object.fromEntries(mapfxOptions(t).map(({ value, label, title }) =>
+      [value, { label, short: label, desc: title }])),
     [DEFAULT_RECORDING_MAP_APPEARANCE]: {
       label: t("record.mapMaterialDefault"),
       short: en ? "Default" : "默认",

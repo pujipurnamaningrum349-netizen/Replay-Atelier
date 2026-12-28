@@ -1,4 +1,5 @@
 import { isAtelierBuild } from "../../utils/atelierBuild";
+import { applyCutSettings, firstCaptureGroup } from "../../utils/cutSettings";
 import { keepEdits } from "../../utils/recordAgain";
 import { distinctQueueItems } from "../../utils/queueIdentity";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -133,8 +134,10 @@ export function useRecordingSessionController({
       }));
     };
     try {
-      let batch = queue.slice(0, 100);
-      while (batch.length) {
+      let pending = queue.slice(0, 100);
+      while (pending.length) {
+          const batch = firstCaptureGroup(pending);
+          const remainingIds = new Set(pending.slice(batch.length).map(q => q.id));
           activeRecording.between = false;
           const { uploadedDemos, parsedMatches, demoLibraryItems } = inputs.current;
           let requests = buildRecordingQueueRequestsFromQueue(
@@ -180,6 +183,7 @@ export function useRecordingSessionController({
             weather: { id: session.recording_weather_effect },
             pov_hud: povHud,
           };
+          applyCutSettings(body, batch[0], isHlae);
           if (!activeRecording.abortRequested) {
             setProgressText(t(progressKey), { loading: true });
           }
@@ -324,8 +328,18 @@ export function useRecordingSessionController({
           }
           if (activeRecording.abortRequested || activeRecording.abortPending) { outcome = "stopped"; break; }
           // A restored clip is an editing draft until the user presses Start.
-          batch = useRecordingQueue.getState().queue.filter(q => !q.manualStart).slice(0, 100);
-          if (!batch.length || !useRecordingPreferences.getState().autoNext) { outcome = "success"; break; }
+          const waiting = useRecordingQueue.getState();
+          // Re-read remaining rows so edits/removals during a long export are respected.
+          pending = waiting.queue.filter(q => remainingIds.has(q.id));
+          if (pending.length) continue;
+          const once = new Set(waiting.recordNextIds);
+          const auto = useRecordingPreferences.getState().autoNext;
+          pending = waiting.queue.filter(q => once.has(q.id) || (auto && !q.manualStart)).slice(0, 100);
+          if (once.size) {
+            for (const q of pending) once.delete(q.id);
+            useRecordingQueue.setState({recordNextIds: [...once]});
+          }
+          if (!pending.length) { outcome = "success"; break; }
       }
     } catch (error) {
       putBack(claimed, true);
@@ -342,6 +356,7 @@ export function useRecordingSessionController({
       setProgressText(t(toastKey, { msg: detail }), { isError: true });
     } finally {
       activeRecordingRef.current = null;
+      useRecordingQueue.setState({recordNextIds: []});
       setRecordingAbortRequested(false);
       setRecordingEngine(null);
       setActiveBatch([]);

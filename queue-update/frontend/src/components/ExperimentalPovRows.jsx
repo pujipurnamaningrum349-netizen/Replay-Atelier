@@ -7,6 +7,7 @@ import RecordingSkyboxControl from "./RecordingSkyboxControl.jsx";
 import { normalizePovVoiceMode, POV_VOICE_MODES } from "../utils/povVoiceMode.js";
 import { INPUT_HUD_PLACEMENTS, inputHudStateFromPlacement } from "../utils/inputHudPlacement.js";
 import {
+  mapfxOptions,
   DEFAULT_RECORDING_MAP_APPEARANCE,
   RAIN_RECORDING_MAP_APPEARANCE,
   WAXED_RECORDING_MAP_APPEARANCE,
@@ -50,7 +51,10 @@ export default function ExperimentalPovRows({
 }) {
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
   const povOn = !!experimentalPovEnabled;
-  const mapAppearanceFooter = waxedSelected ? (
+  const mapfx = mapfxOptions(t).find(o => o.value === selectedMapAppearance);
+  const mapAppearanceFooter = mapfx ? (
+    <p className="text-xs text-cs2-text-muted">{mapfx.title}</p>
+  ) : waxedSelected ? (
     <p className="text-xs text-cs2-text-muted" title={t("record.mapMaterialOutcome")}>
       {t("record.mapMaterialSupportedMaps")} {t("settings.presetWaxedTip")}
     </p>
@@ -202,6 +206,7 @@ export default function ExperimentalPovRows({
               { value: DEFAULT_RECORDING_MAP_APPEARANCE, label: t("record.mapMaterialDefault") },
               { value: WAXED_RECORDING_MAP_APPEARANCE, label: t("record.mapMaterialWaxedReflection") },
               { value: RAIN_RECORDING_MAP_APPEARANCE, label: t("record.weatherEffectRain") },
+              ...mapfxOptions(t),
             ]}
           />
         </SettingsRow>

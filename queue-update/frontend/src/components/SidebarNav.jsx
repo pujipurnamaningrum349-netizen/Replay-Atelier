@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { startWindowDrag, toggleWindowSize } from "../desktop/windowDrag";
-import { ArrowUpCircle, BarChart3, BookOpen, ListVideo, Scissors, FileText, FolderOpen, Gem, GripVertical, Library, ListOrdered, Loader2, Moon, Package, PanelLeft, Pin, Settings, Sun } from "lucide-react";
+import { Star, ArrowUpCircle, BarChart3, BookOpen, ListVideo, Scissors, FileText, FolderOpen, Gem, GripVertical, Library, ListOrdered, Loader2, Moon, Package, PanelLeft, Pin, Settings, Sun } from "lucide-react";
 import API from "../api/api";
 import { useAppShell } from "../context/AppShellContext";
 import { useT } from "../i18n/useT.js";
@@ -49,6 +49,11 @@ const NAV_ITEMS = [{
   icon: FolderOpen,
   guarded: true
 }, {
+  to: "/collections",
+  labelKey: "nav.collections",
+  icon: Star,
+  guarded: true
+}, {
   to: "/lite-cut",
   label: "LiteCut",
   icon: Scissors,
@@ -73,10 +78,14 @@ function readStoredLayout() {
   } catch {
     // Older or damaged stored preferences can fall back to the default menu.
   }
+  const order = knownPaths(parsed?.order);
+  if (order.includes("/generated-media") && !order.includes("/collections")) {
+    order.splice(order.indexOf("/generated-media") + 1, 0, "/collections");
+  }
   return {
     collapsed: parsed?.collapsed === true,
     width: clampWidth(parsed?.width),
-    order: [...new Set([...knownPaths(parsed?.order), ...DEFAULT_ORDER])],
+    order: [...new Set([...order, ...DEFAULT_ORDER])],
     pinned: [...new Set(knownPaths(parsed?.pinned))],
   };
 }

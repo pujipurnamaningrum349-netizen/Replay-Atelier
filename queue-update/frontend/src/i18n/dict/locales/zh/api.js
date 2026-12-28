@@ -5,7 +5,7 @@ export default {
   "api.err.recordingDemoNotFound": "未找到 Demo 文件：{path}",
   "api.err.recordingCs2PathMissing": "未配置 CS2 路径且自动探测失败。请在设置中填写 cs2.exe 完整路径，或点击自动探测。",
   "api.err.recordingCs2Running": "CS2 正在运行，请先关闭 CS2 再开始录制。",
-  "api.err.recordingSteamNotRunning": "检测到 Steam 客户端未运行，无法启动 CS2。请先打开并登录 Steam 后再开始录制。",
+  "api.err.recordingSteamNotRunning": "Steam 尚未就绪。请等待 Steam 登录完成后再开始录制。",
   "api.err.recordingObsConnectFail": "无法连接 OBS：{err}。请在开始录制前确认 OBS 已运行且 WebSocket 配置正确。",
   "api.err.recordingAlreadyRunning": "已有录制任务进行中，请先中止或等待结束。",
   "api.err.recordingControllerNotReady": "Demo 内录制控制器未在限定时间内就绪，已安全中止本次录制。",

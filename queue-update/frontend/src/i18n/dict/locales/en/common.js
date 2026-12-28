@@ -46,6 +46,7 @@ export default {
   "test.greet": "Hello {name}",
   "test.items": "{n} {n, plural, one=item, other=items}",
   "nav.brand": "众神之父赐予我视野",
+  "nav.collections": "Collections",
   "nav.generatedMedia": "Generated Media",
   "nav.getPro": "Get Pro",
   "nav.proAccount": "Pro account & license",

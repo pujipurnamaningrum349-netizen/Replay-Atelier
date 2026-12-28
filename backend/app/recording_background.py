@@ -45,7 +45,7 @@ def _normalize_target_pids(target_pids: int | Iterable[int] | None) -> set[int]:
 def _set_pid_mute_windows(
     target_pid: int | Iterable[int],
     mute: bool,
-    previous_state: dict[int, bool] | None = None,
+    previous_state: dict[tuple[int, str], bool] | None = None,
 ) -> bool:
     """Mute or restore Windows Audio Mixer sessions owned by ``target_pid`` via CoreAudio WASAPI."""
     pid_set = _normalize_target_pids(target_pid)
@@ -69,22 +69,22 @@ def _set_pid_mute_windows(
             return False
         to_release.append(enum_ptr)
 
-        seen_devices: set[str] = set()
-        # Check both eConsole (0) and eMultimedia (1) render endpoints so newly opened
-        # CS2 sessions are muted regardless of the Windows default audio role.
-        for role in (0, 1):
+        # CS2 may use a headset that is not either Windows default endpoint.
+        devices = ctypes.c_void_p()
+        if _com_vcall(enum_ptr, 3, ctypes.HRESULT,
+                      [ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)],
+                      0, 1, ctypes.byref(devices)) != 0:  # eRender, DEVICE_STATE_ACTIVE
+            return False
+        to_release.append(devices)
+        size = wintypes.UINT()
+        if _com_vcall(devices, 3, ctypes.HRESULT, [ctypes.POINTER(wintypes.UINT)], ctypes.byref(size)) != 0:
+            return False
+        for device_index in range(size.value):
             dev_ptr = ctypes.c_void_p()
-            if _com_vcall(enum_ptr, 4, ctypes.HRESULT, [ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)], 0, role, ctypes.byref(dev_ptr)) != 0:
+            if _com_vcall(devices, 4, ctypes.HRESULT, [wintypes.UINT, ctypes.POINTER(ctypes.c_void_p)],
+                          device_index, ctypes.byref(dev_ptr)) != 0:
                 continue
             to_release.append(dev_ptr)
-
-            dev_id_ptr = ctypes.c_wchar_p()
-            if _com_vcall(dev_ptr, 5, ctypes.HRESULT, [ctypes.POINTER(ctypes.c_wchar_p)], ctypes.byref(dev_id_ptr)) == 0 and dev_id_ptr.value:
-                dev_key = str(dev_id_ptr.value).casefold()
-                ctypes.windll.ole32.CoTaskMemFree(dev_id_ptr)
-                if dev_key in seen_devices:
-                    continue
-                seen_devices.add(dev_key)
 
             mgr_ptr = ctypes.c_void_p()
             if _com_vcall(dev_ptr, 3, ctypes.HRESULT, [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(iid_mgr2), 23, None, ctypes.byref(mgr_ptr)) != 0:
@@ -116,6 +116,17 @@ def _set_pid_mute_windows(
                         continue
                     if _com_vcall(ctl, 0, ctypes.HRESULT, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(iid_vol), ctypes.byref(vol)) != 0:
                         continue
+                    # One PID can own multiple streams, including streams muted by the user.
+                    instance = ctypes.c_wchar_p()
+                    if _com_vcall(ctl2, 13, ctypes.HRESULT, [ctypes.POINTER(ctypes.c_wchar_p)],
+                                  ctypes.byref(instance)) != 0 or not instance:
+                        continue
+                    try:
+                        key = (sess_pid, instance.value)
+                    finally:
+                        ctypes.windll.ole32.CoTaskMemFree(instance)
+                    if not mute and (previous_state is None or previous_state.get(key) is not False):
+                        continue
                     current = wintypes.BOOL()
                     if _com_vcall(vol, 6, ctypes.HRESULT, [ctypes.POINTER(wintypes.BOOL)], ctypes.byref(current)) != 0:
                         continue
@@ -125,7 +136,7 @@ def _set_pid_mute_windows(
                             continue
                         changed = True
                     if previous_state is not None:
-                        previous_state.setdefault(sess_pid, was_muted)
+                        previous_state.setdefault(key, was_muted)
                 finally:
                     for ptr in (vol, ctl2, ctl):
                         if ptr and ptr.value:
@@ -155,15 +166,16 @@ class ProcessAudioMuter:
         set_mute=_set_pid_mute_windows,
         find_pid=None,
         find_pids=None,
-        poll_interval: float = 0.5,
-        recheck_interval: float = 1.5,
+        poll_interval: float = 0.06,
+        recheck_interval: float = 0.12,
     ):
         self.set_mute = set_mute
         self.find_pid = find_pid
         self.find_pids = find_pids
-        self.poll_interval = max(0.15, float(poll_interval))
-        self.recheck_interval = max(0.5, float(recheck_interval))
-        self.previous_state: dict[int, bool] = {}
+        self.poll_interval = max(0.04, float(poll_interval))
+        self.recheck_interval = max(self.poll_interval, float(recheck_interval))
+        self.previous_state: dict[tuple[int, str], bool] = {}
+        self._next_scan = 0.0
         self._known_pids: set[int] = set()
         self._muted_pids: set[int] = set()
         self._last_check_at: float = 0.0
@@ -177,7 +189,7 @@ class ProcessAudioMuter:
             if isinstance(explicit_pid, int) and explicit_pid > 0:
                 self._known_pids.add(explicit_pid)
             pids.update(self._known_pids)
-        if not scan_system and pids:
+        if not scan_system:
             return pids
         if self.find_pids:
             try:
@@ -227,26 +239,29 @@ class ProcessAudioMuter:
             already_muted = bool(self._muted_pids) and (pid is None or pid in self._muted_pids)
             if already_muted and now - self._last_check_at < self.recheck_interval:
                 return
-            need_scan = not already_muted or (now - self._last_check_at >= self.recheck_interval)
+            need_scan = now >= self._next_scan
+            if need_scan:
+                self._next_scan = now + (0.8 if already_muted else 0.15)
         targets = self._collect_pids(pid, scan_system=need_scan)
         if not targets:
             return
         with self._lock:
             if not self._stop_event.is_set():
                 self.set_mute(targets, True, self.previous_state)
-                self._muted_pids.update(targets)
+                self._muted_pids = {key[0] for key in self.previous_state}
                 self._last_check_at = now
 
     def restore(self):
         self.stop()
         with self._lock:
-            to_unmute = {pid for pid, was_muted in self.previous_state.items() if not was_muted}
+            to_unmute = {pid for (pid, _), was_muted in self.previous_state.items() if not was_muted}
             if to_unmute:
-                self.set_mute(to_unmute, False, None)
+                self.set_mute(to_unmute, False, self.previous_state)
             self.previous_state.clear()
             self._known_pids.clear()
             self._muted_pids.clear()
             self._last_check_at = 0.0
+            self._next_scan = 0.0
 
 
 def _find_cs2_window_pid() -> int | None:

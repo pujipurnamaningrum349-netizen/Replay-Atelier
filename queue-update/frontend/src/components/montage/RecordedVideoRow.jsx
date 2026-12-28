@@ -1,3 +1,4 @@
+import { RetakeButton } from "../recordingQueue/RetakeDialog";
 import { mediaEdits, rebuildMediaEdit } from "../../utils/recordAgain";
 import { useOpenRecordingEditor } from "../../hooks/useOpenRecordingEditor";
 import { Link, useInRouterContext } from "react-router-dom";
@@ -89,6 +90,7 @@ function RecordAgainButton({item,en,onError,onChanged}) {
   }
   const clipName = item.video_info?.filename || item.output_path?.split(/[\\/]/).pop() || "";
   return <>
+    {item.planned_segments?.length > 0 && <RetakeButton records={[item]} disabled={loading || deleting}/>}
     <button type="button" disabled={loading || deleting} onClick={restore}
       title={en?"Adjust in the recording queue before starting":"返回录制队列调整，不会自动开录"}
       className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-cs2-border-subtle px-2.5 text-xs font-semibold text-cs2-text-secondary transition-colors hover:border-cs2-accent/55 hover:bg-cs2-accent-soft/60 hover:text-cs2-accent disabled:opacity-70">
@@ -349,7 +351,11 @@ function CollectionQuickButton({ clipId, videoCategory, en, onOpenModal }) {
   );
 }
 
-function RecordedVideoRow({ item, categories, onChanged, onDateChanged, selected = false, onToggleSelect }) {
+function RecordedVideoRow({ item, categories, onChanged, onDateChanged, selected = false, onToggleSelect, located = false }) {
+  const rowRef = useRef(null);
+  useEffect(() => {
+    if (located) rowRef.current?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }, [located]);
   const t = useT();
   const en = useLocaleStore(s => s.effectiveLocale) === "en";
   const [expanded, setExpanded] = useState(false);
@@ -399,6 +405,8 @@ function RecordedVideoRow({ item, categories, onChanged, onDateChanged, selected
   const scene = [
     item.skybox_id && item.skybox_id !== "default" && recordingSkyboxDisplayName(item.skybox_id, item.skybox_name, t),
     item.map_material_id === "waxed_reflection" && t("record.mapMaterialWaxedReflection"),
+    item.weather_effect_id === "snow" && t("record.weatherEffectSnow"),
+    item.weather_effect_id === "sleet" && t("record.weatherEffectSleet"),
     item.weather_effect_id === "rain" && (en ? "Rain" : "下雨"),
   ].filter(Boolean).join(" · ");
   const details = [
@@ -412,7 +420,10 @@ function RecordedVideoRow({ item, categories, onChanged, onDateChanged, selected
     [en ? "Victims" : "击杀目标", !markers.length && Array.isArray(item.victims) && item.victims.join("、")],
   ];
   return (
-    <article className={"min-w-0 rounded-xl border px-4 py-3 text-cs2-text-primary transition-colors " + (selected ? "border-cs2-accent bg-cs2-accent-soft/30" : "border-cs2-border-subtle bg-cs2-bg-hover")} data-media-id={item.id}>
+    <article ref={rowRef} aria-current={located ? "location" : undefined} data-media-id={item.id}
+      className={"min-w-0 rounded-xl border px-4 py-3 text-cs2-text-primary transition-colors " +
+        (located ? "ring-2 ring-cs2-accent " : "") +
+        (selected || located ? "border-cs2-accent bg-cs2-accent-soft/30" : "border-cs2-border-subtle bg-cs2-bg-hover")}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {onToggleSelect && (

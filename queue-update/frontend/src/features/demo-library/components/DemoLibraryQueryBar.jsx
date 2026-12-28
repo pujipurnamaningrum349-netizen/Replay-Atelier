@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTagPreferences, tagCatalog } from "../../../stores/clipTagPreferences";
 import { Filter, Search, Calendar, ArrowUpDown, ChevronDown, ChevronUp, Star } from "lucide-react";
-import { DEMO_LIBRARY_MAP_OPTIONS, DEMO_LIBRARY_STATUS_FILTER_OPTIONS } from "../../../constants/demoLibraryFilters";
+import { MAP_LABELS, DEMO_LIBRARY_MAP_OPTIONS, DEMO_LIBRARY_STATUS_FILTER_OPTIONS } from "../../../constants/demoLibraryFilters";
 import { useT } from "../../../i18n/useT.js";
 import SelectMenu from "../../../components/ui/SelectMenu";
 
@@ -22,6 +22,9 @@ export default function DemoLibraryQueryBar({
   onToggleAdvanced,
 }) {
   const t = useT();
+  const [mapZh, setMapZh] = useState(() => {
+    try { return localStorage.getItem("atelier.mapLanguage") === "zh"; } catch { return false; }
+  });
   const [more, setMore] = useState(false);
   const order = useTagPreferences(s=>s.order);
   const keywords = (librarySearchInput || "").trim().split(/\s+/).filter(Boolean);
@@ -129,15 +132,25 @@ export default function DemoLibraryQueryBar({
 
         <SelectMenu
           value={libraryAdvFilters.mapName}
-          onChange={(e) => setLibraryAdvFilters((p) => ({ ...p, mapName: e.target.value }))}
+          popoverMinWidth={148}
+          onChange={(e) => {
+            if (e.target.value !== "toggle-language") {
+              const mapName = e.target.value;
+              setLibraryAdvFilters(p => ({ ...p, mapName }));
+              return;
+            }
+            setMapZh(!mapZh);
+            try { localStorage.setItem("atelier.mapLanguage", mapZh ? "en" : "zh"); } catch { /* session only */ }
+          }}
           ariaLabel={t("library.mapAriaLabel")}
         >
           <option value="">{t("library.mapAll")}</option>
           {DEMO_LIBRARY_MAP_OPTIONS.map((m) => (
             <option key={m} value={m}>
-              {m}
+              {MAP_LABELS[m]?.[mapZh ? 1 : 0] ?? m}
             </option>
           ))}
+          <option value="toggle-language">{mapZh ? "English names" : "切换中文地图名"}</option>
         </SelectMenu>
 
         <SelectMenu

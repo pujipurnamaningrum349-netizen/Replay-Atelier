@@ -16,6 +16,7 @@ import {
   normalizeRecordingMapMaterialId,
 } from "../utils/recordingMapMaterial.js";
 import {
+  mapfxOptions,
   DEFAULT_RECORDING_MAP_APPEARANCE,
   RAIN_RECORDING_MAP_APPEARANCE,
   WAXED_RECORDING_MAP_APPEARANCE,
@@ -82,7 +83,8 @@ export default function ExperimentalPovSection({
     selectedWeatherEffect,
   );
   const inputHudSelection = inputHudPlacementFromState(inputHudEnabled, inputHudPosition);
-  const rainSelected = selectedMapAppearance === RAIN_RECORDING_MAP_APPEARANCE;
+  const mapfx = mapfxOptions(t).find(o => o.value === selectedMapAppearance);
+  const rainSelected = selectedMapAppearance === RAIN_RECORDING_MAP_APPEARANCE || selectedMapAppearance === "sleet";
   const waxedSelected = selectedMapAppearance === WAXED_RECORDING_MAP_APPEARANCE;
   const canChangeMapAppearance = Boolean(
     onRecordingMapMaterialChange || onRecordingWeatherEffectChange,
@@ -411,6 +413,7 @@ export default function ExperimentalPovSection({
               <option value={RAIN_RECORDING_MAP_APPEARANCE}>
                 {t("record.weatherEffectRain")}
               </option>
+              {mapfxOptions(t).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
           {waxedSelected ? (
@@ -423,7 +426,9 @@ export default function ExperimentalPovSection({
               </p>
             </>
           ) : null}
-          {rainSelected ? (
+          {mapfx ? (
+            <p className="mt-2 text-[10px] leading-relaxed text-cs2-text-muted">{mapfx.title}</p>
+          ) : rainSelected ? (
             <>
               <p className="mt-2 text-[10px] leading-relaxed text-cs2-text-muted">
                 {t("record.weatherEffectRainSupportedMaps")}

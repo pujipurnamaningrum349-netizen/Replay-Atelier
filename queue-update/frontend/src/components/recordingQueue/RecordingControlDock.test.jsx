@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import RecordingControlDock from "./RecordingControlDock.jsx";
@@ -9,6 +9,19 @@ vi.mock("../../i18n/useT.js", () => ({
 }));
 
 describe("RecordingControlDock", () => {
+  it("schedules waiting drafts once without changing the automatic preference", () => {
+    const next = vi.fn(), toggle = vi.fn();
+    const props = {queueLength: 2, batchRecording: true, autoNext:true, waitingDrafts:true,
+      onScheduleNext:next, onToggleAutoNext:toggle, steamRunning:true};
+    const view=render(<RecordingControlDock {...props}/>);
+    fireEvent.click(screen.getByRole("button",{name:/接着录这批|Record next/}));
+    expect(next).toHaveBeenCalledTimes(1);
+    view.rerender(<RecordingControlDock {...props} nextScheduled/>);
+    fireEvent.click(screen.getByRole("button",{name:/取消本次接续|Cancel next batch/}));
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
   it.each([null, "unknown"])("does not report ready during an unconfirmed Steam check (%s)", (steamRunning) => {
     render(<RecordingControlDock queueLength={1} totalEstimateSec={30} steamRunning={steamRunning} />);
     expect(screen.queryByText("queue.dockStatusReady")).toBeNull();
@@ -95,6 +108,23 @@ describe("RecordingControlDock", () => {
     expect(status.textContent).toContain("queue.dockStatusSteamOffline");
     expect(status.className).toContain("text-cs2-amber-on-surface");
     expect(screen.queryByText("queue.dockStatusReady")).toBeNull();
+  });
+
+  it.each(["hlae", "obs"])("wraps weather with auto-save for %s and keeps errors out of the controls", engine => {
+    const onSaveDefault = vi.fn();
+    const onChange = vi.fn();
+    render(<RecordingControlDock queueLength={1} totalEstimateSec={12} steamRunning
+      captureSettings={{ engine, hlaeFps: 120, frameLayout: "source", onSaveDefault, saveError: true }}
+      mapAppearance={{ value: "snow", onChange }}
+    />);
+    const group = screen.getByTestId("queue-map-appearance-control").parentElement;
+    const save = screen.getByRole("button", { name: "queue.captureSaveDefault" });
+    expect(group.contains(save)).toBe(true);
+    expect(group.contains(screen.getByRole("alert"))).toBe(false);
+    screen.getByRole("radio", { name: "record.weatherEffectSleet" }).click();
+    expect(onChange).toHaveBeenCalledWith("sleet");
+    save.click();
+    expect(onSaveDefault).toHaveBeenCalledOnce();
   });
 
   it("renders map appearance selector and compatibility warning", () => {

@@ -1,3 +1,4 @@
+import { CutPicker } from "./RetakeDialog";
 import { resultEdits } from "../../utils/recordAgain";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -452,6 +453,8 @@ export default function RecordingResultModal({
           <FolderOpen className="h-3.5 w-3.5" aria-hidden /> {t("queue.modalViewGeneratedMedia")}
         </button>
       ) : null}
+      {onRecordAgain && <CutPicker records={results.filter(r=>r.success && r.planned_segments?.length && (r.recorded_clip_id || r._queueItem))}
+        onSave={items => {onClose(); onRecordAgain(items);}} />}
       {onRecordAgain && resultEdits(results).length>0 && <button type="button"
         title={locale==="en"?"Return to the queue to adjust clips":"返回队列调整片段，不会立即开录"}
         className="rounded-lg border border-cs2-accent/50 px-4 py-2 text-xs font-semibold text-cs2-accent hover:bg-cs2-accent-soft"

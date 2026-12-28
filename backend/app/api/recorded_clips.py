@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -24,16 +25,87 @@ async def list_recorded_clips(
     existing_only: bool = Query(default=False),
     sort_by: str = Query("id", pattern="^(id|time|match|kills|duration|size|name)$"),
     direction: str = Query("desc", pattern="^(asc|desc)$"),
+    locate_id: int | None = Query(None, ge=1, le=2**63 - 1),
 ):
     rows = await montage_db.list_recorded_clips(limit=limit, offset=offset, existing_only=existing_only,
                                                sort_by=sort_by, direction=direction)
     rows = await attach_video_info(rows)
     total = await montage_db.count_recorded_clips(existing_only=existing_only)
-    return {"items": rows, "total": total, "limit": limit, "offset": offset}
+    result = {"items": rows, "total": total, "limit": limit, "offset": offset}
+    # Keep older matches outside the normal page and its shared cache.
+    if locate_id is not None and total > len(rows) and not any(r["id"] == locate_id for r in rows):
+        extra = await montage_db.list_recorded_clips(limit=1, recorded_id=locate_id, existing_only=existing_only)
+        if extra:
+            result["located"] = (await attach_video_info(extra))[0]
+    return result
+
+
+class ClipLookup(BaseModel):
+    key: str
+    demo_path: str
+    steam: str = ""
+    player: str = ""
+    ticks: list[int] = Field(default_factory=list, max_length=2000)
+    start: int = 0
+    end: int = 0
+
+
+def _same_cut(query: ClipLookup, row: dict) -> bool:
+    anchors = set(query.ticks)
+    for segment in row.get("planned_segments") or []:
+        if segment.get("disabled"):
+            continue
+        sid = str(segment.get("target_steamid64") or row.get("target_steam_id") or "")
+        name = segment.get("target_player_name") or row.get("player_name")
+        if query.steam and sid and sid != "0" and query.steam != "0":
+            if query.steam != sid:
+                continue
+        elif not query.player or query.player != name:
+            continue
+        if anchors.intersection(segment.get("anchor_ticks") or []):
+            return True
+        a = segment.get("start_tick", segment.get("demo_start_tick"))
+        b = segment.get("end_tick", segment.get("demo_end_tick"))
+        if query.end > query.start and isinstance(a, int) and isinstance(b, int) and b > a:
+            shared = min(b, query.end) - max(a, query.start)
+            if shared >= 0.8 * max(b - a, query.end - query.start):
+                return True
+    if not row.get("planned_segments"):
+        sid = str(row.get("target_steam_id") or row.get("steamid") or "")
+        same = query.steam == sid if query.steam and sid else query.player and query.player == row.get("player_name")
+        return bool(same and anchors.intersection(row.get("kill_ticks") or []))
+    return False
+
+
+@router.post("/api/recorded-clips/similar")
+async def similar_recordings(queries: list[ClipLookup]):
+    if len(queries) > 100:
+        raise HTTPException(422, "too_many_clips")
+    rows = await montage_db.recorded_for_demos(list({q.demo_path for q in queries}))
+
+    def match():
+        hits = {}
+        exists = {}
+        for query in queries:
+            for row in rows:
+                if row["src"] != query.demo_path or not _same_cut(query, row):
+                    continue
+                path = row.get("output_path")
+                if not path:
+                    continue
+                if path not in exists:
+                    exists[path] = Path(path).is_file()
+                if exists[path]:
+                    found = hits.setdefault(query.key, [])
+                    found.append({"id": row["id"], "path": path, "date": row["created_at"]})
+                    if len(found) == 3:
+                        break
+        return hits
+    return await asyncio.to_thread(match)
 
 
 @router.get("/api/recorded-clips/{clip_id}/edit-source")
-async def recorded_clip_edit_source(clip_id: int):
+async def recorded_clip_edit_source(clip_id: int, cuts_only: bool = False):
     """Recover only the source clip on demand, never stream or modify the video."""
     row = (await montage_db.get_recorded_clips_by_ids([clip_id])).get(clip_id)
     if not row:
@@ -50,6 +122,10 @@ async def recorded_clip_edit_source(clip_id: int):
               "demo_paths": [p for p in paths if p],
               "demo_id": demo.get("id") or row.get("library_demo_id"),
               "has_input": demo.get("has_player_keyboard_input")}
+    if cuts_only and demo.get("id"):
+        # Only load the small roster and EOF, not the multi-MB round timelines.
+        source["meta"] = await demo_db.cut_metadata(demo["id"], demo["path"])
+        return source
     steam_id = str(row.get("target_steam_id") or row.get("steamid") or "")
     player = row.get("target_player") or row.get("player_name")
     ticks = set(row.get("kill_ticks") or [])

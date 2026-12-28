@@ -7,7 +7,9 @@ import { DEFAULT_RECORDING_SKYBOX } from "./recordingSkybox.js";
 import {
   DEFAULT_RECORDING_WEATHER_EFFECT,
   normalizeRecordingWeatherEffectId,
-  RAIN_RECORDING_WEATHER_EFFECT,
+  SNOW_RECORDING_WEATHER_EFFECT,
+  SLEET_RECORDING_WEATHER_EFFECT,
+  usesRainSkybox,
 } from "./recordingWeatherEffect.js";
 
 export const DEFAULT_RECORDING_MAP_APPEARANCE = "default";
@@ -18,6 +20,8 @@ export const RECORDING_MAP_APPEARANCE_OPTIONS = Object.freeze([
   DEFAULT_RECORDING_MAP_APPEARANCE,
   WAXED_RECORDING_MAP_APPEARANCE,
   RAIN_RECORDING_MAP_APPEARANCE,
+  SNOW_RECORDING_WEATHER_EFFECT,
+  SLEET_RECORDING_WEATHER_EFFECT,
 ]);
 
 /** Maps validated in pov/map_materials/waxed_reflection/manifest.json (8 maps). */
@@ -32,24 +36,20 @@ export const WAXED_SUPPORTED_MAPS = Object.freeze([
   "de_cache",
 ]);
 
-/** Rain preset maps matching the installed CS2 VPKs as of 2026-12-24. */
+// Actual availability depends on the installed VPKs and Workshop subscription.
 export const RAIN_SUPPORTED_MAPS = Object.freeze([
-  "de_dust2",
-  "de_anubis",
-  "de_ancient",
-  "de_nuke",
+  "de_dust2", "de_anubis", "de_ancient", "de_nuke", "de_mirage", "de_cache", "de_inferno",
 ]);
 
-/** Rain preset maps invalidated by the 2026-12-21 CS2 map update. */
-export const RAIN_OUTDATED_MAPS = Object.freeze([
-  "de_mirage",
-  "de_cache",
-  "de_inferno",
-]);
+export function mapfxOptions(t) {
+  return [
+    { value: SNOW_RECORDING_WEATHER_EFFECT, label: t("record.weatherEffectSnow"), title: t("record.weatherEffectSnowOutcome") },
+    { value: SLEET_RECORDING_WEATHER_EFFECT, label: t("record.weatherEffectSleet"), title: t("record.weatherEffectSleetOutcome") },
+  ];
+}
 
 const WAXED_SUPPORTED_SET = new Set(WAXED_SUPPORTED_MAPS);
 const RAIN_SUPPORTED_SET = new Set(RAIN_SUPPORTED_MAPS);
-const RAIN_OUTDATED_SET = new Set(RAIN_OUTDATED_MAPS);
 
 function normalizeMapKey(value) {
   const raw = String(value || "").trim().toLowerCase().replace(/\.vpk$/, "");
@@ -74,35 +74,21 @@ export function getMapAppearanceWarning(appearance, mapNames, en = false) {
       ? `Waxed reflections do not support ${names}. Supported: Dust II, Mirage, Inferno, Nuke, Anubis, Ancient, Overpass, Cache.`
       : `打蜡反光暂不支持 ${names}（支持 Dust II、Mirage、Inferno、Nuke、Anubis、Ancient、Overpass、Cache）。`;
   }
-  if (appearance === RAIN_RECORDING_MAP_APPEARANCE) {
-    const outdated = unique.filter((m) => RAIN_OUTDATED_SET.has(m));
-    const unsupported = unique.filter((m) => !RAIN_SUPPORTED_SET.has(m) && !RAIN_OUTDATED_SET.has(m));
-    const parts = [];
-    if (outdated.length) {
-      const names = outdated.map(formatMapLabel).join(en ? ", " : "、");
-      parts.push(
-        en
-          ? `${names} rain assets are outdated after the 2026-12-21 CS2 update and will fall back to default weather.`
-          : `${names} 的雨天资源因 2026-12-21 地图更新校验失配，录制时将自动回退原版天气。`,
-      );
-    }
-    if (unsupported.length) {
-      const names = unsupported.map(formatMapLabel).join(en ? ", " : "、");
-      parts.push(
-        en
-          ? `${names} has no rain preset and will fall back to default weather.`
-          : `${names} 暂无雨天预置，录制时将自动回退原版天气。`,
-      );
-    }
-    return parts.join(en ? " " : "");
+  if (normalizeRecordingWeatherEffectId(appearance) !== DEFAULT_RECORDING_WEATHER_EFFECT) {
+    const unsupported = unique.filter((m) => !RAIN_SUPPORTED_SET.has(m)
+      && !(appearance === SNOW_RECORDING_WEATHER_EFFECT && m === "de_train"));
+    if (!unsupported.length) return "";
+    const names = unsupported.map(formatMapLabel).join(en ? ", " : "、");
+    return en
+      ? `${names} has no matching weather preset and will use original weather.`
+      : `${names} 暂无所选天气预置，将自动回退原版天气。`;
   }
   return "";
 }
 
 export function recordingMapAppearanceId(mapMaterial, weatherEffect) {
-  if (normalizeRecordingWeatherEffectId(weatherEffect) === RAIN_RECORDING_WEATHER_EFFECT) {
-    return RAIN_RECORDING_MAP_APPEARANCE;
-  }
+  const weather = normalizeRecordingWeatherEffectId(weatherEffect);
+  if (weather !== DEFAULT_RECORDING_WEATHER_EFFECT) return weather;
   const material = normalizeRecordingMapMaterialId(mapMaterial);
   return material === WAXED_REFLECTION_MAP_MATERIAL
     ? WAXED_RECORDING_MAP_APPEARANCE
@@ -110,11 +96,9 @@ export function recordingMapAppearanceId(mapMaterial, weatherEffect) {
 }
 
 export function splitRecordingMapAppearance(value) {
-  if (value === RAIN_RECORDING_MAP_APPEARANCE) {
-    return {
-      mapMaterial: DEFAULT_RECORDING_MAP_MATERIAL,
-      weatherEffect: RAIN_RECORDING_WEATHER_EFFECT,
-    };
+  const weatherEffect = normalizeRecordingWeatherEffectId(value);
+  if (weatherEffect !== DEFAULT_RECORDING_WEATHER_EFFECT) {
+    return { mapMaterial: DEFAULT_RECORDING_MAP_MATERIAL, weatherEffect };
   }
   if (value === WAXED_RECORDING_MAP_APPEARANCE) {
     return {
@@ -132,7 +116,7 @@ export function applyRecordingMapAppearanceSelection(value, handlers = {}) {
   const next = splitRecordingMapAppearance(value);
   handlers.onRecordingMapMaterialChange?.(next.mapMaterial);
   handlers.onRecordingWeatherEffectChange?.(next.weatherEffect);
-  if (next.weatherEffect === RAIN_RECORDING_WEATHER_EFFECT) {
+  if (usesRainSkybox(next.weatherEffect)) {
     handlers.onRecordingSkyboxChange?.(DEFAULT_RECORDING_SKYBOX);
   }
   return next;

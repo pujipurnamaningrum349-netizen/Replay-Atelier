@@ -150,7 +150,7 @@ async def _worker_loop() -> None:
                 raise
             except Exception:  # noqa: BLE001 - 后台预解析失败不能影响主流程
                 _failed_ids.add(demo_id)
-                logger.debug("Background auto-analysis failed demo_id=%s", demo_id, exc_info=True)
+                logger.warning("Background auto-analysis failed demo_id=%s", demo_id, exc_info=True)
             finally:
                 _pending_ids.discard(demo_id)
             if _queue:
@@ -186,28 +186,23 @@ def schedule_demo_auto_analysis(demo_id: int | None, *, front: bool = False) -> 
     return True
 
 
-async def schedule_unanalyzed_library_demos(limit: int = 15) -> int:
-    """Queue recent loaded/done library demos that do not yet have a current full analysis."""
+async def schedule_unanalyzed_library_demos(limit: int | None = None) -> int:
+    """Queue unprocessed first, then check older library demos that do not yet have a current full analysis."""
     try:
         async with aiosqlite.connect(demo_db.db_path) as conn:
             rows = await conn.execute_fetchall(
-                """SELECT id, status, path FROM demo_files
+                """SELECT id FROM demo_files
                    WHERE status IN ('loaded', 'done')
-                   ORDER BY id DESC
+                   ORDER BY (status = 'loaded') DESC, id DESC
                    LIMIT ?""",
-                (max(1, int(limit)),),
+                (-1 if limit is None else max(1, int(limit)),),
             )
     except Exception:  # noqa: BLE001
         logger.debug("Could not query unanalyzed library demos", exc_info=True)
         return 0
 
     scheduled = 0
-    for demo_id, status, _path in rows:
-        if status == "loaded":
-            if schedule_demo_auto_analysis(int(demo_id)):
-                scheduled += 1
-            continue
-        # 对于旧版 algorithm_version 的 done 记录也加入队列，交由 _analyze_one 精准判断是否需要刷新。
+    for (demo_id,) in rows:
         if schedule_demo_auto_analysis(int(demo_id)):
             scheduled += 1
     if scheduled:

@@ -5,7 +5,7 @@ export default {
   "api.err.recordingDemoNotFound": "Demo file not found: {path}",
   "api.err.recordingCs2PathMissing": "CS2 path is not configured and auto-detect failed. Set the full cs2.exe path in Settings, or use auto-detect.",
   "api.err.recordingCs2Running": "CS2 is running. Please close CS2 before starting a recording.",
-  "api.err.recordingSteamNotRunning": "Steam client is not running. Open and sign in to Steam before starting CS2 recording.",
+  "api.err.recordingSteamNotRunning": "Steam is not ready. Wait for sign-in to complete before recording.",
   "api.err.recordingObsConnectFail": "Cannot connect to OBS: {err}. Ensure OBS is running and WebSocket settings are correct before recording.",
   "api.err.recordingAlreadyRunning": "A recording task is already in progress. Abort it or wait for it to finish.",
   "api.err.recordingControllerNotReady": "The in-demo recording controller did not become ready in time. Recording was stopped safely.",

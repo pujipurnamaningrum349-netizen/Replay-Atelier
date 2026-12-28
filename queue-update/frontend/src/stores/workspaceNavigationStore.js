@@ -25,6 +25,8 @@ export function routeDisplayLabel(pathname, en = false) {
       return en ? "Recording Queue" : "录制队列";
     case "/montage":
       return en ? "Montage Workbench" : "合辑工作台";
+    case "/collections":
+      return en ? "Collections" : "收藏夹";
     case "/generated-media":
       return en ? "Generated Media" : "已生成的素材";
     case "/lite-cut":

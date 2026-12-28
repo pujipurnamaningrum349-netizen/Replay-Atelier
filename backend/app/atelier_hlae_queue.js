@@ -85,6 +85,8 @@
     if (globalThis.replayAtelierStop === stop) delete globalThis.replayAtelierStop;
     if (stopRecording) request("mirv_streams record end");
     if (mirv.isPlayingDemo() && matchingDemo()) request("demo_pause");
+    // Stop local playback after the last WAV closes, before the mixer is restored.
+    if (plan.closeGame && plan.backgroundAudio) request("volume 0");
     notice(text);
     if (cancelled && plan.closeGame) {
       // The queue already knows this run was cancelled. Do not wait for a

@@ -18,6 +18,17 @@ _PERSONA = re.compile(r'"PersonaName"\s*"((?:\\.|[^"\\])*)"', re.IGNORECASE)
 _LOGIN_FLAG = re.compile(r'"(mostrecent|autologin|timestamp)"\s*"(\d+)"', re.IGNORECASE)
 
 
+def steam_login_pending() -> bool:
+    """An explicit zero means the Steam process has no active user yet."""
+    if winreg is None:
+        return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam\ActiveProcess") as key:
+            return winreg.QueryValueEx(key, "ActiveUser")[0] == 0
+    except OSError:
+        return False
+
+
 def _active_account_id() -> str:
     if winreg is None:
         return ""

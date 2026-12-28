@@ -16,7 +16,7 @@ import {
   recordingSkyboxDisplayName,
   recordingSkyboxPreviewUrl,
 } from "../../utils/recordingSkybox.js";
-import { RAIN_RECORDING_WEATHER_EFFECT, normalizeRecordingWeatherEffectId } from "../../utils/recordingWeatherEffect.js";
+import { usesRainSkybox, normalizeRecordingWeatherEffectId } from "../../utils/recordingWeatherEffect.js";
 import SelectMenu from "../ui/SelectMenu";
 import "./recordingTools.css";
 
@@ -53,7 +53,7 @@ export function RecordingTools({ shell, engine, setSaving, trackSave }) {
   const skyboxResources = useSkyboxResources(Boolean(shell.setRecordingSkybox || shell.saveRecordingSkybox)).items;
   const skyboxFavorites = useSkyboxFavorites(st => st.ids);
   const currentSkybox = normalizeRecordingSkyboxId(shell.recordingSkybox);
-  const rainSelected = normalizeRecordingWeatherEffectId(shell.recordingWeatherEffect) === RAIN_RECORDING_WEATHER_EFFECT;
+  const rainSelected = usesRainSkybox(normalizeRecordingWeatherEffectId(shell.recordingWeatherEffect));
   const { options: skyboxOptions, starred: skyboxStarred, solidColor: skyboxSolid, standard: skyboxStandard, custom: skyboxCustom } = groupSkyboxOptions(skyboxResources, skyboxFavorites);
   const selectedSkybox = skyboxOptions.find(item => item.id === currentSkybox);
   const skyboxName = item => recordingSkyboxDisplayName(item.id, item.display_name, t);

@@ -25,6 +25,11 @@ describe("recording preset share JSON", () => {
       .toEqual({ pre_first_sec: 10, post_last_sec: 10, max_gap_sec: 2 });
   });
 
+  test.each(["snow", "sleet", "rain"])("round trips %s with a custom skybox", (weather) => {
+    const settings = { ...preset, recording_map_material: "default", recording_weather_effect: weather };
+    expect(parseRecordingPresetFile(buildRecordingPresetFile(settings), RECORD_WARMUP_DEFAULT_OPTIONS)).toEqual(settings);
+  });
+
   test("round trips a valid preset", () => {
     const file = buildRecordingPresetFile(preset, "2026-07-03T00:00:00.000Z");
     expect(parseRecordingPresetFile(file, RECORD_WARMUP_DEFAULT_OPTIONS)).toEqual(preset);

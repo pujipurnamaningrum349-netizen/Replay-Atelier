@@ -26,6 +26,27 @@ describe("recording queue result persistence", () => {
     }));
   });
 
+  it.each([true,false])("keeps separate retake settings and honors one-shot continuation only after recovery (%s)", async ok=>{
+    const queue=[{id:"one",manualStart:true,captureOverrides:{fps:60,appearance:"snow"}},
+      {id:"two",manualStart:true,captureOverrides:{fps:120,appearance:"rain"}}];
+    useRecordingPreferences.setState({autoNext:false});
+    useRecordingQueue.setState({queue});
+    const options = {queue,t:k=>k,setProgressText:vi.fn(),setQueueDrawerOpen:vi.fn()};
+    const {result}=renderHook(()=>useRecordingSessionController(options));
+    const sent=[];
+    API.post.mockImplementation(async (_,body)=>{
+      const id=body.requests[0].request_id;
+      sent.push([id,body.fps,body.clip_settings?.recording_weather_effect]);
+      if (id==="one") useRecordingQueue.setState(s=>({queue:[...s.queue,{id:"three"},{id:"four"}],recordNextIds:["three"]}));
+      return {data:[{success:true,request_id:id,recovery:{player_config_restore_state:ok?"restored":"unverified"}}]};
+    });
+    await act(async()=>result.current.handleWarmupConfirm({}, {engine:"hlae",fps:144}));
+    expect(sent).toEqual(ok?[["one",60,"snow"],["two",120,"rain"],["three",144,undefined]]:[["one",60,"snow"]]);
+    expect(useRecordingQueue.getState().queue.map(q=>q.id)).toEqual(ok?["four"]:["two","three","four"]);
+    expect(useRecordingQueue.getState().recordNextIds).toEqual([]);
+    expect(useRecordingPreferences.getState().autoNext).toBe(false);
+  });
+
   it("does not reopen warmup after leaving the queue while OBS is connecting", async () => {
     let finish;
     API.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

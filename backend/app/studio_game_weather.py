@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from demoparser2 import DemoParser
 
 from .atelier_weather_resources import train_snow_materials
-from .chroma_main_map import MainMapVersionMismatch, resolve_main_map_source
+from .mapfx_weather import resolve_weather_assets
 from .chroma_skybox_child import ChromaSkyboxChildError
 from .demo_playback_service import DemoPlaybackPovOptions
 from .skybox_vpk import normalize_skybox_map_name
@@ -18,6 +17,8 @@ from .weather_particle_vpk import TRAIN_SNOW_PROBE_MAP, build_train_snow_particl
 PRESETS = {
     "rain": ("rain", "default"),
     "night_rain": ("rain", "cartoon2"),
+    "snow": ("snow", "default"),
+    "sleet": ("sleet", "default"),
     "train_snow": ("snow", "default"),
 }
 
@@ -36,7 +37,7 @@ def weather_profile(demo: Path, cs2: Path, assets_root: Path, preset: str):
     weather, skybox = PRESETS[preset]
     lightning = preset == "night_rain"
     covered_surfaces = 0
-    if weather == "snow":
+    if preset == "train_snow" or (weather == "snow" and map_name == TRAIN_SNOW_PROBE_MAP):
         if map_name != TRAIN_SNOW_PROBE_MAP:
             raise ValueError(f"{map_name} 暂无已验证的游戏内雪粒子。请选择 Train 的 Demo。")
         if not (csgo / "maps" / "de_train.vpk").is_file():
@@ -46,16 +47,8 @@ def weather_profile(demo: Path, cs2: Path, assets_root: Path, preset: str):
             covered_surfaces = len(train_snow_materials(csgo))
         except ChromaSkyboxChildError as exc:
             raise ValueError("无法检查本机 Train 覆雪资源。") from exc
-    else:
-        manifest_path = assets_root / "weather_effects" / "rain" / "manifest.json"
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        entry = data["maps"].get(map_name)
-        if not entry or entry.get("status") != "validated":
-            raise ValueError(f"{map_name} 暂无可用的雨天资源。")
-        try:
-            resolve_main_map_source(csgo_dir=csgo, manifest=data, map_name=map_name)
-        except MainMapVersionMismatch as exc:
-            raise ValueError(f"{map_name} 的本机地图与已验证的雨天资源版本不匹配（地图可能已更新）。") from exc
+    elif resolve_weather_assets(csgo, assets_root, map_name, weather) is None:
+        raise ValueError(f"{map_name} 缺少匹配的天气资源，请检查地图版本和 MapFX 工坊订阅。")
     return (
         {"map": map_name, "preset": preset, "weather": weather, "skybox": skybox,
          "lightning": lightning, "covered_surfaces": covered_surfaces},

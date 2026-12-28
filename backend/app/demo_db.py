@@ -1433,6 +1433,20 @@ class DemoDB:
                 rows,
             )
 
+    async def cut_metadata(self, demo_id: int, path: str) -> dict:
+        async with aiosqlite.connect(self.db_path) as conn:
+            async with conn.execute(
+                """SELECT json_extract(result_json, '$.match_meta.all_players'),
+                          json_extract(result_json, '$.match_meta.demo_end_tick')
+                   FROM match_results WHERE demo_path = ? ORDER BY id DESC LIMIT 1""", (path,)
+            ) as cursor:
+                row = await cursor.fetchone()
+        players = json.loads(row[0]) if row and row[0] else []
+        if not players:
+            players = [{"name": p["player_name"], "steamid64": p["steam_id64"] or ""}
+                       for p in await self.list_demo_player_stats(demo_id)]
+        return {"all_players": players, "demo_end_tick": row[1] if row else None}
+
     async def list_demo_player_stats(self, demo_id: int) -> list[dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as conn:
             conn.row_factory = aiosqlite.Row

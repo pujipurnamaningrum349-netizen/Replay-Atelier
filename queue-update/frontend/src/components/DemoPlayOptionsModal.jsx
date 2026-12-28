@@ -13,6 +13,7 @@ import {
   normalizeRecordingMapMaterialId,
 } from "../utils/recordingMapMaterial.js";
 import {
+  mapfxOptions,
   DEFAULT_RECORDING_MAP_APPEARANCE,
   RAIN_RECORDING_MAP_APPEARANCE,
   WAXED_RECORDING_MAP_APPEARANCE,
@@ -64,7 +65,8 @@ export default function DemoPlayOptionsModal({
     selectedMapMaterial,
     selectedWeatherEffect,
   );
-  const rainSelected = selectedMapAppearance === RAIN_RECORDING_MAP_APPEARANCE;
+  const mapfx = mapfxOptions(t).find(o => o.value === selectedMapAppearance);
+  const rainSelected = selectedMapAppearance === RAIN_RECORDING_MAP_APPEARANCE || selectedMapAppearance === "sleet";
   const canChangeMapAppearance = Boolean(
     onRecordingMapMaterialChange || onRecordingWeatherEffectChange,
   );
@@ -279,6 +281,7 @@ export default function DemoPlayOptionsModal({
                 testId="demo-play-map-material-option"
                 label={t("playDemo.mapMaterialTitle")}
                 tooltip={t("playDemo.mapMaterialHint")}
+                description={mapfx?.title}
               >
                 <SelectInput
                   ariaLabel={t("playDemo.mapMaterialSelectLabel")}
@@ -295,6 +298,7 @@ export default function DemoPlayOptionsModal({
                   <option value={DEFAULT_RECORDING_MAP_APPEARANCE}>{t("record.mapMaterialDefault")}</option>
                   <option value={WAXED_RECORDING_MAP_APPEARANCE}>{t("record.mapMaterialWaxedReflection")}</option>
                   <option value={RAIN_RECORDING_MAP_APPEARANCE}>{t("record.weatherEffectRain")}</option>
+                  {mapfxOptions(t).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </SelectInput>
               </SettingsRow>
 

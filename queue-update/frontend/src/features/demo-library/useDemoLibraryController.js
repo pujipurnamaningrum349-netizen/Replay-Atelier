@@ -315,7 +315,7 @@ export function useDemoLibraryController({
       if (next === librarySearchQ) return;
       setLibrarySearchQ(next);
       setLibraryPage(1);
-    }, 400);
+    }, 160);
     return () => window.clearTimeout(timer);
   }, [librarySearchInput, librarySearchQ, startupInitDone]);
 

@@ -3,6 +3,8 @@ import { useState as useHoldState } from "react";
 import { groupedReplayOption, usesGroupedReplays } from "../../utils/groupedCompilationReplays";
 import { AlertTriangle, ChevronDown, ChevronUp, Info, RotateCcw, Save, Monitor, Square, Trash2, Unlink2, X } from "lucide-react";
 import { noticeKey, useMissingInputNotice, useQueueNotices } from "../../stores/queueNotices";
+import { SimilarRecordings } from "./SimilarRecordings";
+import { EditQueuedCut } from "./RetakeDialog";
 import { BACKEND_DEFAULT_PACING, useRecordingQueue } from "../../stores/recordingQueueStore";
 import { useT } from "../../i18n/useT.js";
 import { useLocaleStore } from "../../i18n/localeStore";
@@ -119,6 +121,7 @@ function NameChips({ names, tone }) {
  */
 export default function QueueInspectorPanel({
   selectedItem,
+  similar,
   saveReplayHold,
   onPrev,
   onNext,
@@ -358,6 +361,11 @@ export default function QueueInspectorPanel({
             </SettingsNote>
           </div>
         ) : null}
+        {!activeRecording && <SimilarRecordings key={item.id} matches={similar} en={locale==="en"}/>}
+        {clip.free_range && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-border-subtle px-3 py-2 text-xs">
+          <span>{clip.start_tick} – {clip.end_tick} Tick · {item.targetPlayer}</span>
+          <EditQueuedCut key={item.id} item={item} disabled={disabled}/>
+        </div>}
         {item.crossDemoMerge && Array.isArray(item.mergedFromItems) ? (
           <div className="space-y-4">
             <SettingsNote tone="info" icon={Info}>

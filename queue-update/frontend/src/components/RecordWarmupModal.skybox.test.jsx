@@ -19,7 +19,7 @@ describe("RecordWarmupModal skybox override", () => {
     useLocaleStore.getState().hydrate("zh");
   });
 
-  it.each([false, true].flatMap((pov) => ["default", "waxed_reflection", "rain"].flatMap((appearance) =>
+  it.each([false, true].flatMap((pov) => ["default", "waxed_reflection", "rain", "snow", "sleet"].flatMap((appearance) =>
     ["default", "cartoon3", "chroma_blue", "chroma_green"].map((skybox) => ({ pov, appearance, skybox })),
   )))("submits independent final choices after toggling controls: %j", ({ pov, appearance, skybox }) => {
     const onConfirm = vi.fn();
@@ -34,7 +34,7 @@ describe("RecordWarmupModal skybox override", () => {
       experimental_pov_enabled: pov,
       recording_skybox: skybox,
       recording_map_material: appearance === "waxed_reflection" ? appearance : "default",
-      recording_weather_effect: appearance === "rain" ? "rain" : "default",
+      recording_weather_effect: ["rain", "snow", "sleet"].includes(appearance) ? appearance : "default",
       pov_voice_mode: "mute", input_hud_enabled: false,
     }));
   });
@@ -78,6 +78,8 @@ describe("RecordWarmupModal skybox override", () => {
       { value: "default", label: "原始地图材质（不替换）" },
       { value: "waxed_reflection", label: "打蜡反光倒影" },
       { value: "rain", label: "下雨（武器带水滴）" },
+      { value: "snow", label: "下雪" },
+      { value: "sleet", label: "雨夹雪" },
     ]);
     expect(screen.queryByRole("combobox", { name: "录制天气效果" })).toBeNull();
     expect(screen.getByTestId("recording-session-experimental").contains(selector)).toBe(true);

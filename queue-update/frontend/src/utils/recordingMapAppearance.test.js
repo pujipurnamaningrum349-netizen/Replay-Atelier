@@ -64,9 +64,21 @@ describe("recordingMapAppearance", () => {
     expect(getMapAppearanceWarning(WAXED_RECORDING_MAP_APPEARANCE, ["de_vertigo"])).toContain("Vertigo");
   });
 
-  it("distinguishes outdated rain maps from unsupported rain maps", () => {
+  it("leaves build validation to local VPK preflight", () => {
     expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_dust2", "de_anubis", "de_ancient", "de_nuke"])).toBe("");
-    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_mirage"])).toContain("2026-12-21");
-    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_overpass"])).toContain("暂无雨天预置");
+    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_mirage", "de_inferno", "de_cache"])).toBe("");
+    expect(getMapAppearanceWarning(RAIN_RECORDING_MAP_APPEARANCE, ["de_overpass"])).toContain("暂无所选天气预置");
+  });
+
+  it.each(["snow", "sleet"])("round-trips %s without enabling wax", weatherEffect => {
+    expect(recordingMapAppearanceId("default", weatherEffect)).toBe(weatherEffect);
+    expect(splitRecordingMapAppearance(weatherEffect)).toEqual({ mapMaterial: "default", weatherEffect });
+    expect(getMapAppearanceWarning(weatherEffect, ["de_mirage", "de_cache", "de_inferno"])).toBe("");
+    expect(getMapAppearanceWarning(weatherEffect, ["de_train"])).toBe(
+      weatherEffect === "snow" ? "" : "Train 暂无所选天气预置，将自动回退原版天气。"
+    );
+    const onRecordingSkyboxChange = vi.fn();
+    applyRecordingMapAppearanceSelection(weatherEffect, { onRecordingSkyboxChange });
+    expect(onRecordingSkyboxChange).toHaveBeenCalledTimes(weatherEffect === "sleet" ? 1 : 0);
   });
 });

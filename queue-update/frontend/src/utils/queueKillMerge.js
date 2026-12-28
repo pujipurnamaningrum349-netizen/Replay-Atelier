@@ -1,3 +1,4 @@
+import { settingsKey } from "./cutSettings";
 import { posthumousOnly } from "./posthumousKills.js";
 
 const MERGEABLE_COMPILATION_KINDS = new Set(["all_kills", "weapon_kills", "rival_kills"]);
@@ -232,7 +233,7 @@ export function canCrossDemoMergeItem(item) {
 }
 
 export function canCrossDemoMergePair(a, b) {
-  return Boolean(a && b && a.id !== b.id && canCrossDemoMergeItem(a) && canCrossDemoMergeItem(b));
+  return Boolean(a && b && a.id !== b.id && settingsKey(a) === settingsKey(b) && canCrossDemoMergeItem(a) && canCrossDemoMergeItem(b));
 }
 
 /** Flatten any merged items back to their original standalone queue items. */
@@ -247,6 +248,7 @@ export function mergeQueueItemsCrossDemo(items) {
   if (!Array.isArray(items) || items.length < 2) return null;
   if (items.some((it) => !canCrossDemoMergeItem(it))) return null;
   const flat = flattenMergeItems(items);
+  if (flat.some(it => settingsKey(it) !== settingsKey(flat[0]))) return null;
   if (flat.length < 2) return null;
 
   const base = flat[0];
@@ -266,6 +268,7 @@ export function mergeQueueItemsCrossDemo(items) {
     targetSteamId: players.length === 1 ? (base.targetSteamId ?? null) : null,
     clipId: mergedId,
     clientClipUid: mergedId,
+    ...(base.captureOverrides ? {captureOverrides: base.captureOverrides} : {}),
     crossDemoMerge: true,
     mergedFromItems: flat,
     mergedFromCount: flat.length,

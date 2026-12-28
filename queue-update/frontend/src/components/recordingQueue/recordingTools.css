@@ -50,11 +50,36 @@
 .ra-tools label:has(:checked) {color:var(--cs2-text-primary)}
 .ra-body {grid-template-columns:minmax(0,1fr)}
 
+/* Wrap the weather selector and save action together when the dock narrows. */
+.queue-dock { container: queue-dock / inline-size; }
+.queue-capture-row { --control-gap: 20px; column-gap: var(--control-gap); }
+.queue-capture-options, .queue-appearance-options {
+  display: flex;
+  align-items: center;
+  gap: 8px var(--control-gap);
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.queue-appearance-options { flex-grow: 1; }
+@container queue-dock (max-width: 1140px) {
+  .queue-capture-row { --control-gap: 14px; }
+  .queue-capture-row .ra-glass > label { padding-inline: 8px; }
+}
+@container queue-dock (max-width: 990px) {
+  .queue-capture-row { --control-gap: 10px; }
+  .queue-capture-row .ra-glass > label { padding-inline: 6px; }
+}
+@container queue-dock (max-width: 880px) {
+  .queue-capture-options { flex-grow: 1; justify-content: space-between; }
+  .queue-capture-row .ra-glass > label { padding-inline: 8px; }
+}
+
 .ra-queue-layout > :not(.ra-workspace) {flex-shrink:0}
 .ra-workspace {min-height:270px}
 @media (max-width:1023px) {
   .ra-workspace {min-height:400px}
   .ra-workspace [data-testid="recording-queue-list-card"] {max-height:145px}
+  .ra-workspace [data-recording="true"] {min-height:250px; max-height:min(345px, 49vh); height:42vh}
 }
 @media (max-height:760px) {
   .ra-queue-layout {gap:8px}

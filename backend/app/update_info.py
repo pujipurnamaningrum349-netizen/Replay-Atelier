@@ -28,8 +28,8 @@ _RE_GITHUB_URL = re.compile(r"https://github\.com/[^\s\"']+", re.IGNORECASE)
 
 # 社区镜像前缀（{prefix}/{完整 GitHub URL}）；可用 CS2_INSIGHT_UPDATE_MIRROR_PRESETS 覆盖
 _BUILTIN_MIRROR_PREFIXES = (
-    "https://ghfast.top",
-    "https://mirror.ghproxy.com",
+    "https://gh-proxy.com",
+    "https://ghproxy.net",
 )
 
 
@@ -619,74 +619,147 @@ def _verify_file(path: Path, digest: str, size: int) -> bool:
         return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
+def _download_channel_label(url: str) -> str:
+    canonical = unwrap_github_url(url)
+    if url == canonical:
+        return "GitHub 直连"
+    host = urlparse(url).hostname or "镜像"
+    return f"镜像 {host}"
+
+
+def _short_download_error(exc: BaseException) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code}"
+    if isinstance(exc, ValueError):
+        return str(exc).strip() or "校验失败"
+    msg = str(exc).lower()
+    if "timed out" in msg or isinstance(exc, TimeoutError):
+        return "连接或下载超时"
+    if "getaddrinfo" in msg or "name or service not known" in msg:
+        return "域名解析失败"
+    if "eof" in msg or "ssl" in msg:
+        return "SSL 连接中断"
+    if "reset" in msg or "aborted" in msg or "broken pipe" in msg:
+        return "连接被重置"
+    if "refused" in msg:
+        return "连接被拒绝"
+    if isinstance(exc, (urllib.error.URLError, OSError)):
+        return "网络连接失败"
+    return str(exc).strip() or "未知错误"
+
+
+def _parse_content_range_start(header: str | None) -> int | None:
+    if not header:
+        return None
+    m = re.match(r"^\s*bytes\s+(\d+)-(\d+)/(\d+|\*)\s*$", header, re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
 def _run_download_worker(urls: list[str], target_path: Path, version: str, digest: str, expected_size: int) -> None:
     part_path = target_path.with_suffix(".exe.part")
     last_error = "下载更新安装包失败"
+    failures: list[str] = []
     try:
         _UPDATE_DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
         for url in urls:
+            channel = _download_channel_label(url)
             if _download_cancel.is_set():
                 with _download_lock:
                     _download_state["status"] = "cancelled"
                 return
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-                with urllib.request.urlopen(req, timeout=20.0) as resp:
-                    total_raw = resp.headers.get("Content-Length")
-                    total_bytes = int(total_raw) if total_raw and total_raw.isdigit() else 0
-                    downloaded = 0
-                    with _download_lock:
-                        _download_state.update({
-                            "download_url": url,
-                            "total_bytes": total_bytes,
-                            "downloaded_bytes": 0,
-                            "percent": 0.0,
-                        })
-                    with part_path.open("wb") as out:
-                        while True:
-                            if _download_cancel.is_set():
-                                with _download_lock:
-                                    _download_state["status"] = "cancelled"
-                                return
-                            chunk = resp.read(128 * 1024)
-                            if not chunk:
-                                break
-                            out.write(chunk)
-                            downloaded += len(chunk)
-                            pct = round(downloaded * 100.0 / total_bytes, 1) if total_bytes > 0 else 0.0
-                            with _download_lock:
-                                _download_state["downloaded_bytes"] = downloaded
-                                _download_state["percent"] = min(100.0, pct)
-                if not _verify_file(part_path, digest, expected_size):
-                    raise ValueError("安装包大小或 SHA-256 校验失败，已阻止安装。")
+            channel_error: BaseException | None = None
+            for retry in range(2):
                 if _download_cancel.is_set():
+                    with _download_lock:
+                        _download_state["status"] = "cancelled"
                     return
-                size = expected_size
-                # Windows may briefly hold the existing EXE open while inspecting it.
-                for attempt in range(8):
+                try:
+                    existing = part_path.stat().st_size if part_path.is_file() else 0
+                    if existing >= expected_size:
+                        part_path.unlink(missing_ok=True)
+                        existing = 0
+                    headers = {"User-Agent": _USER_AGENT}
+                    if existing > 0:
+                        headers["Range"] = f"bytes={existing}-"
+                    req = urllib.request.Request(url, headers=headers)
+                    with urllib.request.urlopen(req, timeout=25.0) as resp:
+                        status = int(getattr(resp, "status", 200))
+                        resumed = (
+                            existing > 0
+                            and status == 206
+                            and _parse_content_range_start(resp.headers.get("Content-Range")) == existing
+                        )
+                        downloaded = existing if resumed else 0
+                        total_raw = resp.headers.get("Content-Length")
+                        if total_raw and total_raw.isdigit():
+                            total_bytes = downloaded + int(total_raw)
+                        else:
+                            total_bytes = expected_size
+                        with _download_lock:
+                            _download_state.update({
+                                "download_url": url,
+                                "total_bytes": total_bytes,
+                                "downloaded_bytes": downloaded,
+                                "percent": min(100.0, round(downloaded * 100.0 / total_bytes, 1)) if total_bytes > 0 else 0.0,
+                            })
+                        mode = "ab" if resumed else "wb"
+                        with part_path.open(mode) as out:
+                            while True:
+                                if _download_cancel.is_set():
+                                    with _download_lock:
+                                        _download_state["status"] = "cancelled"
+                                    return
+                                chunk = resp.read(128 * 1024)
+                                if not chunk:
+                                    break
+                                out.write(chunk)
+                                downloaded += len(chunk)
+                                pct = round(downloaded * 100.0 / total_bytes, 1) if total_bytes > 0 else 0.0
+                                with _download_lock:
+                                    _download_state["downloaded_bytes"] = downloaded
+                                    _download_state["percent"] = min(100.0, pct)
+                    if not _verify_file(part_path, digest, expected_size):
+                        part_path.unlink(missing_ok=True)
+                        raise ValueError("安装包大小或 SHA-256 校验失败，已阻止安装。")
                     if _download_cancel.is_set():
                         return
-                    try:
-                        part_path.replace(target_path)
+                    size = expected_size
+                    # Windows may briefly hold the existing EXE open while inspecting it.
+                    for attempt in range(8):
+                        if _download_cancel.is_set():
+                            return
+                        try:
+                            part_path.replace(target_path)
+                            break
+                        except PermissionError:
+                            if attempt == 7:
+                                raise
+                            time.sleep(0.15 * (attempt + 1))
+                    with _download_lock:
+                        _download_state.update({
+                            "status": "downloaded",
+                            "latest_version": version,
+                            "downloaded_bytes": size,
+                            "total_bytes": size,
+                            "percent": 100.0,
+                            "file_path": str(target_path),
+                            "error": None,
+                        })
+                    return
+                except Exception as exc:
+                    channel_error = exc
+                    if isinstance(exc, ValueError):
+                        part_path.unlink(missing_ok=True)
                         break
-                    except PermissionError:
-                        if attempt == 7:
-                            raise
-                        time.sleep(0.15 * (attempt + 1))
-                with _download_lock:
-                    _download_state.update({
-                        "status": "downloaded",
-                        "latest_version": version,
-                        "downloaded_bytes": size,
-                        "total_bytes": size,
-                        "percent": 100.0,
-                        "file_path": str(target_path),
-                        "error": None,
-                    })
-                return
-            except Exception as exc:
-                last_error = str(exc) or last_error
-                part_path.unlink(missing_ok=True)
+                    if not _is_retryable_network_error(exc) or retry == 1:
+                        break
+                    time.sleep(0.6)
+            if channel_error is not None:
+                failures.append(f"{channel}：{_short_download_error(channel_error)}")
+                last_error = _short_download_error(channel_error)
+        if failures:
+            summary = "；".join(failures)
+            last_error = f"下载更新安装包失败（{summary}）。请检查网络或代理，或在设置中切换更新镜像，也可点击「在 GitHub 打开」手动下载。"
         with _download_lock:
             _download_state.update({
                 "status": "error",
@@ -697,7 +770,7 @@ def _run_download_worker(urls: list[str], target_path: Path, version: str, diges
         with _download_lock:
             _download_state.update({
                 "status": "error",
-                "error": str(exc) or last_error,
+                "error": _short_download_error(exc) or last_error,
                 "file_path": None,
             })
 

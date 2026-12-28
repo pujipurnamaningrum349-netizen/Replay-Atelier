@@ -47,6 +47,7 @@ export default {
   "test.greet": "你好 {name}",
   "test.items": "{n} 项",
   "nav.brand": "众神之父赐予我视野",
+  "nav.collections": "收藏夹",
   "nav.generatedMedia": "已生成的素材",
   "nav.getPro": "获取 Pro 版",
   "nav.proAccount": "Pro 授权与账户",

@@ -215,7 +215,7 @@ def build_v3_recorded_clip_meta(
         "skybox_id": skybox_id,
         "skybox_name": skybox_name,
         "map_material_id": result.get("map_material_id"),
-        "weather_effect_id": result.get("weather_effect_id"),
+        "weather_effect_id": result.get("weather_effect_id") or result.get("recording_weather_effect"),
         "recording_request_type": request_type,
         "recording_source_type": source_type,
         "workbench_clip_kind": request_type,
@@ -241,6 +241,9 @@ def build_v3_recorded_clip_meta(
         "timeline_record_kind": timeline_record_kind,
         "compilation_kind": compilation_kind,
         "planned_segments": planned_segments,
+        "tick_rate": dto.demo.tick_rate if dto.demo else None,
+        "demo_end_tick": dto.demo.demo_end_tick if dto.demo else None,
+        "capture_overrides": result.get("capture_overrides"),
         # Execution summary
         "segment_results": result.get("segment_results", []),
         "warnings": result.get("warnings", []),
@@ -523,13 +526,36 @@ class QueueRecordingRequest(BaseModel):
     pov_hud: Optional[dict] = None  # POV plus independent in-game voice/input presentation choices
     skybox: Optional[dict] = None  # {id: default|built-in id|custom:<uuid hex>}
     map_material: Optional[dict] = None  # {id: default|waxed_reflection}
-    weather: Optional[dict] = None  # {id: default|rain}; future weather ids extend here
+    weather: Optional[dict] = None  # {id: default|rain|snow|sleet}
     # 仅本次录制队列生效，不写入 cs2-insight.config.json
     cs2_extra_launch_args: Optional[str] = None
     record_inject_console_lines: Optional[str] = None
 
 
+class ClipCaptureSettings(BaseModel):
+    """Session-only overrides. No paths, raw commands or user preferences."""
+    model_config = {"extra": "forbid"}
+    recording_weather_effect: Literal["default", "rain", "snow", "sleet"] | None = None
+    recording_map_material: Literal["default", "waxed_reflection"] | None = None
+    recording_skybox: str | None = Field(None, max_length=64)
+    resolution_width: int | None = Field(None, ge=640, le=3840, multiple_of=2)
+    resolution_height: int | None = Field(None, ge=480, le=2160, multiple_of=2)
+    pov_voice_mode: Literal["team", "enemy", "all", "mute"] | None = None
+    input_hud_position: Literal["bottom_center", "minimap_below", "weapon_right"] | None = None
+    pov_enabled: bool | None = None
+    pov_teamcounter_numeric: bool | None = None
+    input_hud_enabled: bool | None = None
+    input_audio_enabled: bool | None = None
+    combat_stats_hud_enabled: bool | None = None
+    spec_stats_enabled: bool | None = None
+    tv_nochat: bool | None = None
+    spec_show_xray: bool | None = None
+    show_overhead: bool | None = None
+    hud_showtargetid_hide: bool | None = None
+
+
 class HlaeQueueRequest(BaseModel):
+    clip_settings: ClipCaptureSettings | None = None
     full_background: bool = False
     show_fps: bool = False
     requests: list[RecordingRequestDTO] = Field(min_length=1, max_length=100)
@@ -691,9 +717,18 @@ async def execute_hlae_queue(
         resolved, results = await run_hlae_queue(
             requests, body.fps, request, abort, stretch_4_3=body.frame_layout == "stretch_4_3",
             show_fps=body.show_fps, full_background=body.full_background,
+            clip_settings=body.clip_settings.model_dump(exclude_none=True) if body.clip_settings else None,
         )
         for result in results:
             result.update(fragments.get(result.get("request_id"), {}))
+            if result.get("success"):
+                fields = body.clip_settings.model_dump(exclude_none=True) if body.clip_settings else {}
+                warm = {k: v for k, v in fields.items() if not k.startswith("recording_")}
+                w, h = warm.pop("resolution_width", None), warm.pop("resolution_height", None)
+                if w and h:
+                    warm["resolution"] = f"{w}x{h}"
+                result["capture_overrides"] = dict(warm, fps=body.fps, frame_layout=body.frame_layout,
+                                                   show_fps=body.show_fps)
         await _persist_v3_results(resolved, results)
         if body.merge_groups:
             from ..video_history import configured_video_folder

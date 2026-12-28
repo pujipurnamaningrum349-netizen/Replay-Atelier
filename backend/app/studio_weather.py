@@ -44,19 +44,23 @@ def ffprobe_video(ffprobe: Path, source: Path) -> tuple[int, int, float, Fractio
 
 def particle_frames(width: int, height: int, frame_count: int, mode: str, strength: float):
     rng = random.Random(53017)
-    snow = mode == "snow"
-    count = int((440 if snow else 790) * strength)
+    # Video overlays are separate from the in-game VPKs. Mix both populations
+    # in a single pass, keeping the original random sequence for existing modes.
+    populations = [(False, 395), (True, 220)] if mode == "sleet" else [
+        (mode == "snow", 440 if mode == "snow" else 790)
+    ]
     particles = [
-        (rng.random(), rng.random(), rng.randint(1, 2 if snow else 5),
+        (snow, rng.random(), rng.random(), rng.randint(1, 2 if snow else 5),
          rng.random(), rng.random(), rng.randint(1, 3))
-        for _ in range(count)
+        for snow, count in populations
+        for _ in range(int(count * strength))
     ]
     padded_width = width + 32
     padded_height = height + 40
     for frame_index in range(frame_count):
         phase = frame_index / frame_count
         frame = bytearray(width * height * 4)
-        for px, py, speed, depth, variation, drift in particles:
+        for snow, px, py, speed, depth, variation, drift in particles:
             y = int((py + speed * phase) % 1 * padded_height) - 20
             sway = math.sin((phase + px) * math.tau) * (2 + 12 * depth) if snow else 0
             x = int((px + (-drift if snow else -speed) * phase) % 1 * padded_width + sway) - 16

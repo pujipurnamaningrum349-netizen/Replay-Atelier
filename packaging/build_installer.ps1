@@ -1,7 +1,8 @@
 ﻿param(
     [switch]$SkipBuild,
     [switch]$FastCompression,
-    [switch]$SandboxTest
+    [switch]$SandboxTest,
+    [switch]$KeepStage
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -70,6 +71,9 @@ if (!$SandboxTest) {
     $setup=Join-Path $dist $name
     $hash=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $name" | Set-Content -Encoding ascii "$dist\SHA256SUMS.txt"
+    if (!$KeepStage -and (Test-Path -LiteralPath $work)) {
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
 }
 Write-Host "Built $setup"
 

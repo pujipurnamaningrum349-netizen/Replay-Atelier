@@ -164,7 +164,7 @@ class Capture(BaseModel):
     fps: int = Field(ge=24, le=480)
     clips: list[Clip] = Field(min_length=1, max_length=30)
     cs2_path: str = Field(default="", max_length=2048)
-    weather: Literal["default", "rain", "night_rain", "train_snow"] = "default"
+    weather: Literal["default", "rain", "snow", "sleet", "night_rain", "train_snow"] = "default"
 
 
 class CaptureLaunch(BaseModel):
@@ -607,6 +607,7 @@ def automatic_capture_script(config: dict, folder: Path, demo_name: str, endpoin
         "endpoint": endpoint,
         "token": token,
         "closeGame": bool(config.get("close_game")),
+        "backgroundAudio": bool(config.get("full_background")),
         "defaultXray": bool(config.get("show_xray")),
         "hideDemoControls": HLAE_HIDE_DEMO_CONTROLS + "; " + "; ".join(recording_display_commands(config)) + (
             "; cl_showfps 0; cl_hud_telemetry_frametime_show " + ("2" if config["show_fps"] else "0")
@@ -980,7 +981,7 @@ def clean_capture(identifier: str, request: Request):
 @router.post("/api/weather")
 def export_weather(payload: Export, request: Request):
     require_local_request(request)
-    if payload.mode not in {"rain", "storm", "snow"}:
+    if payload.mode not in {"rain", "storm", "snow", "sleet"}:
         raise HTTPException(400, "请选择一个天气预设。")
     try:
         source = local_path(payload.file, VIDEO_TYPES)

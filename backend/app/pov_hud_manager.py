@@ -27,9 +27,7 @@ from .chroma_skybox_child import (
 from .chroma_main_map import (
     CHROMA_MAIN_MAP_MANIFEST_SCHEMA_VERSION,
     ChromaMainMapError,
-    MainMapVersionMismatch,
     build_chroma_main_map_vpk,
-    resolve_main_map_source,
 )
 from .cs2_config_backup import is_cs2_running
 from .demo_voice_hud import (
@@ -48,6 +46,7 @@ from .inline_vpk_stream import (
     write_inline_vpk_file,
 )
 from .input_command import InputCommandError, load_input_report
+from .mapfx_weather import resolve_weather_assets
 from .map_material_vpk import (
     DEFAULT_MAP_MATERIAL_ID,
     MapMaterialVpkError,
@@ -77,6 +76,7 @@ from .skybox_vpk import (
 from .weather_effects import (
     DEFAULT_WEATHER_EFFECT_ID,
     RAIN_WEATHER_EFFECT_ID,
+    RAIN_EFFECTS,
     SNOW_WEATHER_EFFECT_ID,
     WeatherEffectError,
     normalize_weather_effect_id,
@@ -666,18 +666,8 @@ class PovHudManager:
         name = _detect_chroma_demo_map_name(demo)
         if weather == SNOW_WEATHER_EFFECT_ID and name == TRAIN_SNOW_PROBE_MAP:
             return None  # Train snow only overrides particles.
-        manifest = _read_json_manifest(
-            self.get_weather_effect_assets_dir(weather) / "manifest.json", label="天气效果目录",
-        )
-        maps = manifest.get("maps")
-        if (manifest.get("schema_version") == CHROMA_MAIN_MAP_MANIFEST_SCHEMA_VERSION
-                and isinstance(maps, dict) and maps and name not in maps):
-            logger.info("Skipping %s: no weather preset for %s", weather, name)
-            return name
-        try:
-            resolve_main_map_source(csgo_dir=self.get_csgo_dir(), manifest=manifest, map_name=name)
-        except MainMapVersionMismatch as exc:
-            logger.warning("Skipping %s for %s: %s", weather, name, exc)
+        if resolve_weather_assets(self.get_csgo_dir(), self.get_project_pov_dir(), name, weather) is None:
+            logger.warning("No compatible weather resources for %s on %s", weather, name)
             return name
         return None
 
@@ -1126,7 +1116,7 @@ class PovHudManager:
         selected_input_hud_position = normalize_input_hud_position(input_hud_position)
         effective_map_material = (
             RAIN_PUDDLES_MAP_MATERIAL_ID
-            if selected_weather == RAIN_WEATHER_EFFECT_ID
+            if selected_weather in RAIN_EFFECTS
             else selected_map_material
         )
 
@@ -1356,7 +1346,7 @@ class PovHudManager:
             and selected_skybox not in CHROMA_SKYBOX_IDS
             and (
                 selected_skybox != DEFAULT_SKYBOX_ID
-                or selected_weather == RAIN_WEATHER_EFFECT_ID
+                or selected_weather in RAIN_EFFECTS
             )
         )
         if suppress_map_visual_sun:
@@ -1370,7 +1360,7 @@ class PovHudManager:
                 map_sun_suppression_metadata = sun_build.metadata
             except (OSError, ValueError, TypeError, MapSunVpkError) as exc:
                 raise PovHudError(f"地图可见太阳移除 VPK 生成失败：{exc}") from exc
-        if selected_weather == RAIN_WEATHER_EFFECT_ID:
+        if selected_weather in RAIN_EFFECTS:
             try:
                 post_build = compose_train_environment_postprocess_vpk(
                     csgo_dir=self.get_csgo_dir(),
@@ -1516,26 +1506,31 @@ class PovHudManager:
                 except (OSError, ValueError, TypeError, WeatherParticleVpkError) as exc:
                     raise PovHudError(f"Train 雨转雪粒子 VPK 生成失败：{exc}") from exc
             else:
-                weather_assets_dir = self.get_weather_effect_assets_dir(selected_weather)
-                weather_manifest_path = weather_assets_dir / "manifest.json"
-                if not weather_manifest_path.is_file():
-                    raise PovHudError(f"未找到天气效果资源目录：{weather_assets_dir}")
                 try:
-                    weather_manifest = _read_json_manifest(
-                        weather_manifest_path,
-                        label="天气效果目录",
-                    )
                     staging_dir = _enter_chroma_staging_dir(
-                        staging_stack,
-                        csgo_dir=self.get_csgo_dir(),
+                        staging_stack, csgo_dir=self.get_csgo_dir(),
                     )
+                    assets = resolve_weather_assets(
+                        self.get_csgo_dir(), self.get_project_pov_dir(),
+                        effective_map_name, selected_weather, staging_dir,
+                    )
+                    if assets is None or assets.root is None:
+                        raise PovHudError(f"{effective_map_name} 缺少匹配的天气资源，请检查地图和 MapFX 订阅。")
+                    weather_manifest = assets.manifest
+                    if assets.layers:
+                        package_bytes = assets.compose_layers(package_bytes)
+                        weather_particle_metadata = {
+                            "effect_id": selected_weather,
+                            "resource_version": assets.version,
+                            "targets": sorted(assets.layers),
+                        }
                     staged_weather_path = (
                         staging_dir / "runtime" / "maps" / f"{effective_map_name}.vpk"
                     )
                     staged_weather_path.parent.mkdir(parents=True, exist_ok=True)
                     weather_build = build_chroma_main_map_vpk(
                         csgo_dir=self.get_csgo_dir(),
-                        payload_root=weather_assets_dir,
+                        payload_root=assets.root,
                         output_path=staged_weather_path,
                         manifest=weather_manifest,
                         map_name=effective_map_name,
@@ -1575,13 +1570,15 @@ class PovHudManager:
                         "effect_id": selected_weather,
                         "original_map_runtime": True,
                         "workshop_map_required": False,
-                        "official_visual_resources_only": not has_custom_visual_geometry,
+                        "resource_version": assets.version,
+                        "official_visual_resources_only": assets.version == "builtin" and not has_custom_visual_geometry,
                     }
                 except (
                     OSError,
                     ValueError,
                     TypeError,
                     ChromaMainMapError,
+                    DemoVoiceHudError,
                 ) as exc:
                     raise PovHudError(f"天气效果运行 VPK 生成失败：{exc}") from exc
 

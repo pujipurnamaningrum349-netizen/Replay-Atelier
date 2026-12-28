@@ -186,6 +186,7 @@ class MontageDB:
             return int(cur.lastrowid)
 
     async def list_recorded_clips(self, *, limit: int = 500, offset: int = 0, existing_only: bool = False,
+                                  recorded_id: int | None = None,
                                   sort_by: str = "id", direction: str = "desc") -> list[dict[str, Any]]:
         async with aiosqlite.connect(self.db_path) as conn:
             order = await _media_order(conn, sort_by, direction, recorded=True)
@@ -199,10 +200,15 @@ class MontageDB:
                 )"""
                 demo_fields = "d.id AS library_demo_id, d.estimated_match_date, NULLIF(d.match_date, '')"
             conn.row_factory = aiosqlite.Row
-            where = ""
+            conditions = []
+            params = []
+            if recorded_id is not None:
+                conditions.append("id = ?")
+                params.append(recorded_id)
             if existing_only:
                 await conn.create_function("video_file_exists", 1, _video_file_exists)
-                where = "WHERE video_file_exists(output_path)"
+                conditions.append("video_file_exists(output_path)")
+            where = "WHERE " + " AND ".join(conditions) if conditions else ""
             cur = await conn.execute(
                 f"""
                 SELECT * FROM (
@@ -214,7 +220,7 @@ class MontageDB:
                 ORDER BY {order}
                 LIMIT ? OFFSET ?
                 """,
-                (limit, offset),
+                (*params, limit, offset),
             )
             rows = await cur.fetchall()
         items = [self._expand_clip_meta_row(dict(r)) for r in rows]
@@ -222,6 +228,24 @@ class MontageDB:
             current, saved = item.pop("current_date_value"), item.pop("saved_match_date")
             item["match_date"] = current or saved
         return items
+
+    async def recorded_for_demos(self, paths: list[str]) -> list[dict]:
+        """Resolve original/cache aliases once, without loading unrelated clip metadata."""
+        if not paths:
+            return []
+        async with aiosqlite.connect(self.db_path) as conn:
+            conn.row_factory = aiosqlite.Row
+            cur = await conn.execute("""
+                WITH wanted AS (SELECT DISTINCT value AS src FROM json_each(?)),
+                aliases AS (
+                    SELECT src, src AS path FROM wanted
+                    UNION SELECT src, d.cached_path FROM wanted JOIN demo_files d ON d.path = src
+                    UNION SELECT src, d.path FROM wanted JOIN demo_files d ON d.cached_path = src
+                )
+                SELECT a.src, r.id, r.output_path, r.player_name, r.created_at, r.clip_meta
+                FROM aliases a JOIN recorded_clips r ON r.demo_path = a.path ORDER BY r.id DESC
+            """, (json.dumps(paths),))
+            return [self._expand_clip_meta_row(dict(row)) for row in await cur.fetchall()]
 
     async def count_recorded_clips(self, *, existing_only: bool = False) -> int:
         async with aiosqlite.connect(self.db_path) as conn:

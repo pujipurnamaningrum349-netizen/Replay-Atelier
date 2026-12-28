@@ -37,6 +37,7 @@ describe("SidebarNav", () => {
     expect(screen.getByRole("link", { name: /录制队列|Record Queue/ }).textContent).toContain("3");
     expect(screen.getByRole("link", { name: /已生成的素材|Generated Media/ }).getAttribute("href")).toBe("/generated-media");
 
+    expect(screen.getByRole("link", { name: /收藏夹|Collections/ }).getAttribute("href")).toBe("/collections");
     fireEvent.click(screen.getByRole("button", { name: /收起侧栏|Collapse sidebar/ }));
     expect(sidebar.getAttribute("data-collapsed")).toBe("true");
     expect(sidebar.style.width).toBe("56px");
@@ -75,13 +76,13 @@ describe("SidebarNav", () => {
     fireEvent.keyDown(within(pinned()).getByRole("button", { name: /移动 已生成的素材|Move Generated Media/ }), { key: "ArrowUp" });
     expect(hrefs(pinned())).toEqual(["/generated-media", "/library"]);
     fireEvent.keyDown(within(workflow()).getByRole("button", { name: /移动 LiteCut|Move LiteCut/ }), { key: "ArrowUp" });
-    expect(hrefs(workflow()).slice(-2)).toEqual(["/lite-cut", "/montage"]);
+    expect(hrefs(workflow()).slice(-2)).toEqual(["/lite-cut", "/collections"]);
 
     view.unmount();
     renderSidebar();
     expect(screen.getByTestId("app-sidebar").style.width).toBe("270px");
     expect(hrefs(pinned())).toEqual(["/generated-media", "/library"]);
-    expect(hrefs(workflow()).slice(-2)).toEqual(["/lite-cut", "/montage"]);
+    expect(hrefs(workflow()).slice(-2)).toEqual(["/lite-cut", "/collections"]);
     fireEvent.click(screen.getByRole("button", { name: /^整理菜单$|^Arrange menu$/ }));
     fireEvent.click(screen.getByRole("button", { name: /^取消置顶 Demo 库$|^Unpin Demo Library$/ }));
     expect(hrefs(pinned())).toEqual(["/generated-media"]);

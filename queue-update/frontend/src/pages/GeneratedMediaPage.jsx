@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import MontageHistoryPanel from "../components/montage/MontageHistoryPanel";
 import { sameMontageVideoPath } from "../components/montage/montageWorkbenchUtils";
 import { useMontageStore } from "../stores/montageStore";
@@ -9,6 +10,10 @@ function updateLatestExport(change) {
   }
 }
 
-export default function GeneratedMediaPage() {
-  return <MontageHistoryPanel open layout="page" onVideosChanged={updateLatestExport} />;
+export default function GeneratedMediaPage({ collectionsOnly = false }) {
+  const [params] = useSearchParams();
+  const id = Number(params.get("clip"));
+  const locateId = !collectionsOnly && Number.isSafeInteger(id) && id > 0 ? id : null;
+  return <MontageHistoryPanel key={collectionsOnly ? "collections" : locateId ?? "media"}
+    locateId={locateId} collectionsOnly={collectionsOnly} open layout="page" onVideosChanged={updateLatestExport} />;
 }

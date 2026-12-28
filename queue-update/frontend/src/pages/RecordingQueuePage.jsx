@@ -1,3 +1,4 @@
+import { settingsKey } from "../utils/cutSettings";
 import { isAtelierBuild } from "../utils/atelierBuild";
 import { reportSetting } from "../stores/settingNotice";
 import CancelObsSetup from "../components/settings/CancelObsSetup";
@@ -22,6 +23,7 @@ import {
   uniqueDemoCount,
 } from "../utils/recordingQueueDerive";
 import RecordingStatsStrip from "../components/recordingQueue/RecordingStatsStrip";
+import { useSimilarRecordings } from "../components/recordingQueue/SimilarRecordings";
 import QueueWorkspaceRow from "../components/recordingQueue/QueueWorkspaceRow";
 import QueueInspectorPanel from "../components/recordingQueue/QueueInspectorPanel";
 import QueueGlobalPacingPanel, { QueueDefaultsSummary } from "../components/recordingQueue/QueueGlobalPacingPanel";
@@ -46,6 +48,14 @@ const DEFAULT_CAPTURE = { engine: "obs", fps: 120, frame_layout: "source" };
 const introKey = "atelier.recording.intro.seen.v1";
 const SPLIT_RATIO_KEY = "atelier.queue.splitRatio.v2";
 const DEFAULT_SPLIT_RATIO = 0.6;
+const ROW_MODE_KEY = "atelier.queue.recordingRows";
+function readRowMode() {
+  try {
+    const stored = localStorage.getItem(ROW_MODE_KEY);
+    if (["one", "multi", "custom"].includes(stored)) return stored;
+    return localStorage.getItem(SPLIT_RATIO_KEY) ? "custom" : "multi";
+  } catch { return "multi"; }
+}
 function readSplitRatio() {
   try {
     const raw = Number(localStorage.getItem(SPLIT_RATIO_KEY));
@@ -83,12 +93,20 @@ export default function RecordingQueuePage() {
   const mergeItems = useRecordingQueue((st) => st.mergeItems);
   const unmergeItem = useRecordingQueue((st) => st.unmergeItem);
   const queue = s.queue;
+  const similar = useSimilarRecordings(queue);
   const activeBatch = useMemo(
     () => (s.batchRecording && Array.isArray(s.activeBatch) ? s.activeBatch : []),
     [s.batchRecording, s.activeBatch],
   );
   const [busyDialogOpen, setBusyDialogOpen] = useState(false);
   const [splitRatio, setSplitRatio] = useState(readSplitRatio);
+  const [rowMode, setRowMode] = useState(readRowMode);
+  const chooseRows = useCallback(mode => {
+    setRowMode(mode);
+    try { localStorage.setItem(ROW_MODE_KEY, mode); } catch { /* session only */ }
+  }, []);
+  const nextIds = useRecordingQueue(st => st.recordNextIds);
+  const nextScheduled = queue.length > 0 && queue.every(q => nextIds?.includes(q.id));
   const [activeCollapsed, setActiveCollapsed] = useState(false);
   const [waitingCollapsed, setWaitingCollapsed] = useState(false);
   const [resizingSplit, setResizingSplit] = useState(false);
@@ -107,10 +125,14 @@ export default function RecordingQueuePage() {
     target.setPointerCapture?.(event.pointerId);
     setResizingSplit(true);
     let latest = splitRatio;
+    let moved = false;
     let rafId = 0;
     const onMove = (moveEvent) => {
       const rect = leftPaneRef.current?.getBoundingClientRect();
       if (!rect || rect.height <= 0) return;
+      if (!moved && Math.abs(moveEvent.clientY - event.clientY) < 3) return;
+      if (!moved) chooseRows("custom");
+      moved = true;
       latest = Math.min(0.8, Math.max(0.2, (moveEvent.clientY - rect.top) / rect.height));
       if (!rafId) {
         rafId = window.requestAnimationFrame(() => {
@@ -129,16 +151,17 @@ export default function RecordingQueuePage() {
       target.removeEventListener("pointermove", onMove);
       target.removeEventListener("pointerup", onUp);
       target.removeEventListener("pointercancel", onUp);
-      try { localStorage.setItem(SPLIT_RATIO_KEY, String(latest)); } catch { /* ignore */ }
+      if (moved) try { localStorage.setItem(SPLIT_RATIO_KEY, String(latest)); } catch { /* ignore */ }
     };
     target.addEventListener("pointermove", onMove);
     target.addEventListener("pointerup", onUp);
     target.addEventListener("pointercancel", onUp);
-  }, [splitRatio]);
+  }, [splitRatio, chooseRows]);
   const resetSplitRatio = useCallback(() => {
+    chooseRows("multi");
     setSplitRatio(DEFAULT_SPLIT_RATIO);
     try { localStorage.setItem(SPLIT_RATIO_KEY, String(DEFAULT_SPLIT_RATIO)); } catch { /* ignore */ }
-  }, []);
+  }, [chooseRows]);
 
   const selectedId = useRecordingQueue(st=>st.focusId);
   const selectedRow = useRef(null);
@@ -361,6 +384,10 @@ export default function RecordingQueuePage() {
   const canReorder = queue.length > 1 && !filterActive;
   const mergeableGroups = useMemo(() => findMergeableGroups(queue), [queue]);
   const handleMerge = useCallback((ids, options) => {
+    if (new Set(queue.filter(q => ids.includes(q.id)).map(settingsKey)).size > 1) {
+      reportSetting(["拼接前请统一片段录制参数", "Match capture settings before stitching"]);
+      return;
+    }
     const mergedId = mergeItems(ids, options);
     if (mergedId) {
       setSelectedId(mergedId);
@@ -369,7 +396,7 @@ export default function RecordingQueuePage() {
         ? ["已跨局拼接为 1 个视频", "Created cross-demo stitch"]
         : ["已同局融合为 1 个视频", "Merged into 1 video"]);
     }
-  }, [mergeItems]);
+  }, [mergeItems, queue]);
   const handleUnmerge = useCallback((id) => {
     const restoredId = unmergeItem(id);
     if (restoredId) {
@@ -540,6 +567,7 @@ export default function RecordingQueuePage() {
       ) : (
         <div className="ra-workspace flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
           <section
+            data-recording={activeBatch.length > 0 || undefined}
             ref={leftPaneRef}
             data-testid="recording-queue-list-card"
             aria-label={t("queue.listTitle")}
@@ -552,7 +580,7 @@ export default function RecordingQueuePage() {
             <div
               data-testid="recording-waiting-queue-section"
               style={
-                !waitingCollapsed && activeBatch.length > 0 && !activeCollapsed
+                !waitingCollapsed && activeBatch.length > 0 && !activeCollapsed && rowMode === "custom"
                   ? { flex: `${splitRatio} 1 0%` }
                   : !waitingCollapsed
                     ? { flex: "1 1 0%" }
@@ -702,6 +730,7 @@ export default function RecordingQueuePage() {
                     >
                       <QueueWorkspaceRow
                         item={it}
+                        hasSimilar={!!similar[it.id]?.length}
                         priorityIndex={i + 1}
                         queueIndex={i}
                         dragReorderEnabled={canReorder}
@@ -761,6 +790,7 @@ export default function RecordingQueuePage() {
                 onKeyDown={(e) => {
                   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                     e.preventDefault();
+                    chooseRows("custom");
                     setSplitRatio((prev) => {
                       const next = Math.min(0.8, Math.max(0.2, prev + (e.key === "ArrowUp" ? -0.05 : 0.05)));
                       try { localStorage.setItem(SPLIT_RATIO_KEY, String(next)); } catch { /* ignore */ }
@@ -788,7 +818,9 @@ export default function RecordingQueuePage() {
               data-testid="recording-active-batch-section"
               style={
                 !activeCollapsed && activeBatch.length > 0 && !waitingCollapsed
-                  ? { flex: `${1 - splitRatio} 1 0%` }
+                  ? rowMode === "custom"
+                    ? { flex: (1 - splitRatio) + " 1 0%" }
+                    : { flex: "0 0 auto", height: 116 + 58 * ((rowMode === "one" ? 1 : activeBatch.length) - 1), maxHeight: "calc(100% - 132px)" }
                   : !activeCollapsed && activeBatch.length > 0 && waitingCollapsed
                     ? { flex: "1 1 0%" }
                     : undefined
@@ -798,7 +830,7 @@ export default function RecordingQueuePage() {
                 (activeBatch.length > 0
                   ? "border-cs2-accent/35"
                   : "border-cs2-border-subtle") +
-                (activeCollapsed || activeBatch.length === 0 ? " shrink-0" : " min-h-[96px]")
+                (activeCollapsed || activeBatch.length === 0 ? " shrink-0" : " min-h-[116px]")
               }
             >
               <div
@@ -819,6 +851,17 @@ export default function RecordingQueuePage() {
                   </span>
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {activeBatch.length > 0 && !activeCollapsed && !waitingCollapsed && (
+                    <div role="group" aria-label={en ? "Visible recording rows" : "录制显示行数"} className="flex h-6 items-center rounded-md border border-cs2-border-subtle bg-cs2-bg-card p-0.5">
+                      {["one", "multi"].map(mode => (
+                        <button type="button" key={mode} aria-pressed={rowMode === mode}
+                          onClick={() => chooseRows(mode)}
+                          className="h-full rounded px-1.5 text-[11px] text-cs2-text-secondary hover:bg-cs2-bg-hover aria-pressed:bg-cs2-accent-soft aria-pressed:text-cs2-accent">
+                          {mode === "one" ? (en ? "One" : "一格") : (en ? "Multi" : "多格")}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {activeBatch.length > 0 ? (
                     <button
                       type="button"
@@ -847,8 +890,8 @@ export default function RecordingQueuePage() {
                 </div>
               </div>
               {!activeCollapsed && activeBatch.length > 0 ? (
-                <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-                  <ul className="space-y-0.5">
+                <div className="mt-1.5 mb-2.5 min-h-0 flex-1 overflow-y-auto px-1.5 snap-y snap-proximity">
+                  <ul className="space-y-0.5 [&>li]:snap-start [&>li>div]:h-14">
                     {activeBatch.map((it, idx) => (
                       <li
                         key={it.id}
@@ -880,6 +923,7 @@ export default function RecordingQueuePage() {
           >
             <QueueInspectorPanel
               selectedItem={selectedItem}
+              similar={similar[selectedId]}
               saveReplayHold={s.saveReplayHold}
               canSelectKills={canSelectKills}
               canEditSegments={canEditSegments}
@@ -947,6 +991,9 @@ export default function RecordingQueuePage() {
         abortRequested={s.recordingAbortRequested}
         onClear={handleClear}
         steamRunning={steamRunning}
+        waitingDrafts={queue.some(q=>q.manualStart)}
+        nextScheduled={nextScheduled}
+        onScheduleNext={() => useRecordingQueue.setState({ recordNextIds: nextScheduled ? [] : queue.map(q => q.id) })}
         autoNext={autoNext}
         onToggleAutoNext={(value) => updateRecordingPref("autoNext", value)}
         disabledStart={queue.length === 0 || s.batchRecording || obsPending || steamRunning !== true || (engine === "obs" && ["restart", "reopen", "missing"].includes(setup.phase))}

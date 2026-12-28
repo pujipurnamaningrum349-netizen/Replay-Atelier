@@ -4,6 +4,10 @@
 
 ## Upstream & Referenced Repositories
 
+- **CS2-MapFX v0.2.1** ([LiTA8341](https://github.com/LiTA8341/CS2-MapFX/tree/v0.2.1))
+  - 参考资源包版本校验、结霜场景选择与雨夹雪粒子映射。创意工坊资源由用户通过 Steam 订阅，未随应用分发。
+  - MIT License，Copyright (c) 2026 LiTA8341。许可全文见下文。
+
 - **CS2 Insight Agent** (`https://github.com/DrEAmSs59/CS2-insight-agent`)
   - 借鉴/基于公开版核心（commit `2376ab611f57aff84d2799c7f657d04707495b4e`）及官方 Free 2.8.5 运行时与五个公开 Demo 工具，并在地图天气不兼容回退机制中参考 V2.8.8（`3992adaa` / `18cc9ac0`）的原版录制回退契约。
   - 本次独立实现参考 V2.8.9（44810cf9）公开行为，保留上游署名。
@@ -97,3 +101,27 @@ Font Awesome Free SVG icons are credited to Fonticons, Inc. under CC BY 4.0;
 their notice is shipped at `frontend/public/licenses/font-awesome.txt`.
 The 24 upstream background videos (`frontend/public/workshop/bg-*.webm`) are Valve game assets, not covered by the UI's MIT
 license. They remain separately attributed to Valve alongside existing CS2 assets.
+
+## CS2-MapFX v0.2.1
+
+MIT License
+
+Copyright (c) 2026 LiTA8341
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -50,6 +50,14 @@ def search_filter(query, filters):
     fields = ["d.filename", "d.display_name", "d.remark", "d.library_code"]
     clauses = ["instr(lower(ifnull(" + field + ",'')), lower(?)) > 0" for field in fields]
     params = [query] * len(fields)
+    # The roster is indexed per demo, including opponents and unanalysed games.
+    player = ["instr(lower(p.player_name), lower(?)) > 0", "instr(p.normalized_name, ?) > 0"]
+    params.extend((query, query.lower()))
+    if query.isascii() and query.isdecimal():
+        player.extend(["p.steam_id64 = ?", "p.account_id = ?"])
+        params.extend((query, query))
+    clauses.append("EXISTS (SELECT 1 FROM demo_player_stats p WHERE p.demo_id=d.id AND ("
+                   + " OR ".join(player) + "))")
     terms = terms_for(query)
     if terms:
         owner = filters.get("owner_steam_id") or filters.get("streak_account")

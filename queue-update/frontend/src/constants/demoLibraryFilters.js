@@ -1,4 +1,11 @@
 /** Demo 库地图筛选下拉项（顺序固定）。 */
+export const MAP_LABELS = {
+  de_dust2: ["Dust II", "炙热沙城Ⅱ"], de_mirage: ["Mirage", "荒漠迷城"],
+  de_inferno: ["Inferno", "炼狱小镇"], de_ancient: ["Ancient", "远古遗迹"],
+  de_nuke: ["Nuke", "核子危机"], de_anubis: ["Anubis", "阿努比斯"],
+  de_overpass: ["Overpass", "死亡游乐园"], de_train: ["Train", "列车停放站"],
+  de_cache: ["Cache", "死城之谜"], de_vertigo: ["Vertigo", "殒命大厦"],
+};
 export const DEMO_LIBRARY_MAP_OPTIONS = [
   "de_dust2",
   "de_mirage",

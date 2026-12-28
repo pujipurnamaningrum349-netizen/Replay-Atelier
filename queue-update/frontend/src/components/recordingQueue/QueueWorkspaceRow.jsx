@@ -51,6 +51,7 @@ export default function QueueWorkspaceRow({
   queueIndex = 0,
   dragReorderEnabled = false,
   activeRecording = false,
+  hasSimilar = false,
   onReorderDragStart,
   onReorderDragEnd,
 }) {
@@ -113,7 +114,7 @@ export default function QueueWorkspaceRow({
       >
         <span className={iconClass(timeline, category)}><Icon className="h-4 w-4" aria-hidden /></span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-semibold text-cs2-text-primary">{friendlyClipTitleForQueue(clip, t)}</span>
+          <span className="block truncate text-[13px] font-semibold text-cs2-text-primary">{hasSimilar && <span className="mr-1 rounded bg-cs2-amber-surface px-1 text-[10.5px] text-cs2-amber-on-surface">{t("queue.similar")}</span>}{friendlyClipTitleForQueue(clip, t)}</span>
           <span className="mt-0.5 block truncate text-[11.5px] text-cs2-text-muted">{meta || "—"}</span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1">

@@ -19,6 +19,7 @@ from fastapi import HTTPException, Request
 
 from . import replay_atelier as atelier
 from .recording_layout import profile_playback_size
+from .local_steam_account import steam_login_pending
 from .recording_background import watch_game_window, watch_process_audio
 from .api_errors import error_detail
 from .cs2_config_backup import is_restore_required, is_steam_running
@@ -341,6 +342,7 @@ async def _record_batch(
     playback_size = atelier.STRETCH_SOURCE_SIZE if stretch_4_3 else await asyncio.to_thread(_playback_size, cfg)
     config = {"id": identifier, "fps": fps, "clips": clips, "close_game": True,
               "playback_size": playback_size, "stretch_4_3": stretch_4_3, "auto_stretch_4_3": not stretch_4_3}
+    config["full_background"] = full_background
     config["show_fps"] = show_fps
     config["hide_chat"] = pov_options.hide_chat
     config.update(atelier.recording_display(cfg.default_record_warmup))
@@ -482,18 +484,33 @@ def _check_recording_storage(output: Path):
             raise HTTPException(409, f"无法写入 {folder}，请检查目录权限、磁盘空间或更换保存位置。") from exc
 
 
+def _clip_config(cfg: AppConfig, settings: dict | None) -> AppConfig:
+    if not settings:
+        return cfg
+    cfg = cfg.model_copy(deep=True)
+    warm = dict(settings)
+    for key in ("recording_skybox", "recording_map_material", "recording_weather_effect"):
+        if key in warm:
+            setattr(cfg, key, warm.pop(key))
+    if "pov_enabled" in warm:
+        cfg.experimental.pov_enabled = warm.pop("pov_enabled")
+    cfg.default_record_warmup.update(warm)
+    return cfg
+
+
 async def run_hlae_queue(
     requests: list[RecordingRequestDTO], fps: int, request: Request, abort: asyncio.Event,
     *, stretch_4_3: bool = False, show_fps: bool = False, full_background: bool = False,
+    clip_settings: dict | None = None,
 ) -> tuple[list[RecordingRequestDTO], list[dict]]:
-    cfg = ensure_cs2_path(load_config())
+    cfg = _clip_config(ensure_cs2_path(load_config()), clip_settings)
     if not cfg.cs2_path:
         raise HTTPException(400, error_detail("RECORDING_CS2_PATH_MISSING"))
     if is_restore_required():
         raise HTTPException(409, error_detail("RECORDING_CONFIG_RESTORE_REQUIRED"))
     if demo_playback_service.exit_blocker():
         raise HTTPException(409, error_detail("RECORDING_CS2_RUNNING"))
-    if not is_steam_running():
+    if not is_steam_running() or steam_login_pending():
         raise HTTPException(409, error_detail("RECORDING_STEAM_NOT_RUNNING"))
     try:
         pov_options = _recording_pov_options(cfg)

@@ -1,3 +1,4 @@
+import { mapfxOptions } from "../../utils/recordingMapAppearance.js";
 import { Play, Square, Trash2, Layers, Timer, Save } from "lucide-react";
 import { useT } from "../../i18n/useT.js";
 import { useLocaleStore } from "../../i18n/localeStore.js";
@@ -41,6 +42,7 @@ export default function RecordingControlDock({
   steamRunning,
   autoNext,
   onToggleAutoNext,
+  onScheduleNext, nextScheduled, waitingDrafts,
   captureSettings,
   mapAppearance,
   children,
@@ -71,6 +73,7 @@ export default function RecordingControlDock({
     : !steamReady
       ? "inline-flex items-center gap-1.5 text-xs font-semibold text-cs2-amber-on-surface"
       : "inline-flex items-center gap-1.5 text-xs text-cs2-text-muted";
+  const scheduleOnce = onScheduleNext && (!autoNext || waitingDrafts || nextScheduled);
   const startDisabled = disabledStart || !steamReady;
   const fallbackStartReason = !steamReady
     ? steamRunning === false
@@ -84,11 +87,11 @@ export default function RecordingControlDock({
   const effectiveStartReason = !batchRecording && startDisabled ? (disabledStartReason || fallbackStartReason) : "";
 
   return (
-    <div data-testid="recording-control-dock" className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/95 p-2.5">
+    <div data-testid="recording-control-dock" className="queue-dock flex w-full shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cs2-border-subtle bg-cs2-bg-card/95 p-2.5">
       {(captureSettings || mapAppearance) && (
-        <div className="flex basis-full flex-wrap items-center gap-x-5 gap-y-2 border-b border-cs2-border-subtle pb-2">
+        <div className="queue-capture-row flex min-w-0 basis-full flex-wrap items-center gap-y-2 border-b border-cs2-border-subtle pb-2">
           {captureSettings && (
-            <>
+            <div className="queue-capture-options">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-cs2-text-secondary">{t("queue.captureEngine")}</span>
                 <Segmented
@@ -129,38 +132,43 @@ export default function RecordingControlDock({
                   ]}
                 />
               </div>
-            </>
-          )}
-          {mapAppearance && (
-            <div className="flex flex-wrap items-center gap-2" data-testid="queue-map-appearance-control">
-              <span className="text-xs text-cs2-text-secondary">{t("queue.mapAppearance")}</span>
-              <Segmented
-                ariaLabel={t("queue.mapAppearance")}
-                value={mapAppearance.value}
-                onChange={mapAppearance.onChange}
-                disabled={batchRecording || mapAppearance.disabled}
-                options={[
-                  { value: "default", label: t("queue.mapAppearanceDefault"), title: t("queue.mapAppearanceDefaultHint") },
-                  { value: "waxed_reflection", label: t("queue.mapAppearanceWaxed"), title: t("record.mapMaterialSupportedMaps") },
-                  { value: "rain", label: t("queue.mapAppearanceRain"), title: t("record.weatherEffectRainSupportedMaps") },
-                ]}
-              />
             </div>
           )}
-          {captureSettings?.onSaveDefault ? (
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-              {captureSettings.saveError && <span role="alert" className="text-xs text-cs2-text-error">{t("queue.captureDefaultSaveError")}</span>}
-              <SettingsButton
-                icon={Save}
-                className="queue-save-default"
-                busy={captureSettings.savingDefault}
-                disabled={batchRecording || captureSettings.matchesDefault || captureSettings.savingDefault}
-                onClick={captureSettings.onSaveDefault}
-              >
-                {t(captureSettings.saveError ? "queue.captureSaveDefault" : "queue.captureAutoSave")}
-              </SettingsButton>
-            </div>
-          ) : null}
+          <div className="queue-appearance-options">
+            {mapAppearance && (
+              <div className="flex flex-wrap items-center gap-2" data-testid="queue-map-appearance-control">
+                <span className="text-xs text-cs2-text-secondary">{t("queue.mapAppearance")}</span>
+                <Segmented
+                  ariaLabel={t("queue.mapAppearance")}
+                  value={mapAppearance.value}
+                  onChange={mapAppearance.onChange}
+                  disabled={batchRecording || mapAppearance.disabled}
+                  options={[
+                    { value: "default", label: t("queue.mapAppearanceDefault"), title: t("queue.mapAppearanceDefaultHint") },
+                    { value: "waxed_reflection", label: t("queue.mapAppearanceWaxed"), title: t("record.mapMaterialSupportedMaps") },
+                    { value: "rain", label: t("queue.mapAppearanceRain"), title: t("record.weatherEffectRainSupportedMaps") },
+                    ...mapfxOptions(t),
+                  ]}
+                />
+              </div>
+            )}
+            {captureSettings?.onSaveDefault ? (
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <SettingsButton
+                  icon={Save}
+                  className="queue-save-default"
+                  busy={captureSettings.savingDefault}
+                  disabled={batchRecording || captureSettings.matchesDefault || captureSettings.savingDefault}
+                  onClick={captureSettings.onSaveDefault}
+                >
+                  {t(captureSettings.saveError ? "queue.captureSaveDefault" : "queue.captureAutoSave")}
+                </SettingsButton>
+              </div>
+            ) : null}
+          </div>
+          {captureSettings?.saveError && (
+            <span role="alert" className="basis-full text-right text-xs text-cs2-text-error">{t("queue.captureDefaultSaveError")}</span>
+          )}
           {mapAppearance?.warning ? (
             <p role="status" className="basis-full text-[11px] leading-snug text-cs2-amber-on-surface">
               {mapAppearance.warning}
@@ -198,22 +206,20 @@ export default function RecordingControlDock({
         {batchRecording && queueLength > 0 && typeof autoNext === "boolean" ? (
           <label
             className={
-              "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors " +
+              "inline-flex h-5 cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs leading-none transition-colors " +
               (autoNext
-                ? "border-cs2-accent bg-cs2-accent/15 text-cs2-accent"
-                : "border-cs2-border bg-cs2-bg-input text-cs2-text-secondary hover:border-cs2-accent/60 hover:text-cs2-accent")
+                ? "text-cs2-accent"
+                : "text-cs2-text-secondary hover:text-cs2-accent")
             }
           >
             <input
               type="checkbox"
-              className="accent-cs2-accent"
+              className="m-0 size-3.5 accent-cs2-accent"
               checked={autoNext}
               onChange={(e) => onToggleAutoNext?.(e.target.checked)}
             />
             <span>
-              {autoNext
-                ? (en ? "Auto-continue ON · starts next" : "上批录完自动接续")
-                : (en ? "Auto-continue after current" : "录完自动接续（点击开启）")}
+              {en ? "Auto-continue" : "自动接续"}
             </span>
           </label>
         ) : null}
@@ -231,7 +237,9 @@ export default function RecordingControlDock({
             title={
               effectiveStartReason ||
               (batchRecording && queueLength > 0
-                ? (en ? "Current batch is recording. Click to review waiting clips." : "上一批正在录制中，点击查看提示并决定何时录制新任务")
+                ? scheduleOnce
+                  ? (en ? "Schedule only the waiting clips once after recovery" : "本批恢复检查通过后接着录当前待录任务，不更改自动接续偏好")
+                  : (en ? "Review waiting clips" : "查看待录任务")
                 : undefined)
             }
             onClick={() => {
@@ -239,7 +247,8 @@ export default function RecordingControlDock({
                 if (effectiveStartReason) onStartBlocked?.(effectiveStartReason);
                 return;
               }
-              onStart();
+              if (batchRecording && queueLength && scheduleOnce) onScheduleNext();
+              else onStart();
             }}
             className={`inline-flex items-center gap-1.5 rounded-md bg-cs2-accent px-4 py-2 text-[12px] font-bold text-cs2-text-on-accent transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
               !batchRecording && startDisabled
@@ -250,7 +259,10 @@ export default function RecordingControlDock({
             <Play className="h-3.5 w-3.5" />
             {batchRecording && queueLength === 0
               ? t("queue.recordingProgressTitle")
-              : t("queue.btnStartRecording")}
+              : batchRecording && onScheduleNext
+                ? !scheduleOnce ? (en ? "Manage next batch" : "接续设置")
+                  : nextScheduled ? (en ? "Cancel next batch" : "取消本次接续") : (en ? "Record next" : "接着录这批")
+                : t("queue.btnStartRecording")}
           </button>
         </div>
         <button
