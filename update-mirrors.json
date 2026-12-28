@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "mirrors": [
+    "https://gh-proxy.com",
+    "https://ghproxy.net"
+  ]
+}

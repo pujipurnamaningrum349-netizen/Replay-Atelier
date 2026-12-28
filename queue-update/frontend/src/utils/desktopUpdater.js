@@ -73,6 +73,8 @@ function createBackendGitHubUpdateCheck(onStatus, canInstall) {
         update_repo: info.update_repo || "",
         release_url: info.release_url || "",
         update_via_mirror: info.update_via_mirror || null,
+        update_mirror_presets: Array.isArray(info.update_mirror_presets) ? info.update_mirror_presets : [],
+        mirror_download_url: info.mirror_download_url || null,
         error: String(info.error),
         update_mode: "normal",
       });
@@ -87,6 +89,8 @@ function createBackendGitHubUpdateCheck(onStatus, canInstall) {
       release_url: info?.release_url || "",
       update_repo: info?.update_repo || "",
       update_via_mirror: info?.update_via_mirror || null,
+      update_mirror_presets: Array.isArray(info?.update_mirror_presets) ? info.update_mirror_presets : [],
+      mirror_download_url: info?.mirror_download_url || null,
       setup_url: info?.downloads?.setup_url || null,
       zip_url: info?.downloads?.zip_url || null,
       update_mode: "normal",

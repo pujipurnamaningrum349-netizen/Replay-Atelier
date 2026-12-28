@@ -261,12 +261,89 @@ def _update_mirror_setting() -> str:
         return "auto"
 
 
+def _sanitize_mirror_prefix(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().rstrip("/")
+    if not text or any(ch.isspace() for ch in text):
+        return None
+    parsed = urlparse(text)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        return None
+    if parsed.query or parsed.fragment:
+        return None
+    host = parsed.hostname.lower()
+    if host == "localhost" or host.endswith(".local"):
+        return None
+    # 排除纯 IPv4/IPv6 字面量，仅接受标准域名，降低内网/SSRF 风险
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host) or ":" in host:
+        return None
+    if "." not in host:
+        return None
+    if parsed.port is not None and parsed.port != 443:
+        return None
+    if ".." in (parsed.path or ""):
+        return None
+    return text
+
+
+_remote_mirrors_lock = threading.Lock()
+_remote_mirrors_cache: tuple[str, ...] | None = None
+_remote_mirrors_expiry: float = 0.0
+_REMOTE_MIRRORS_TTL_SEC = 1800.0
+_REMOTE_MIRRORS_ERR_TTL_SEC = 300.0
+_REMOTE_MIRRORS_TIMEOUT_SEC = 3.0
+
+
+def _fetch_remote_mirror_presets() -> tuple[str, ...] | None:
+    """从仓库 update-mirrors.json 轻量拉取最新镜像列表（带缓存与严格校验）。"""
+    global _remote_mirrors_cache, _remote_mirrors_expiry
+    now = time.monotonic()
+    with _remote_mirrors_lock:
+        if now < _remote_mirrors_expiry:
+            return _remote_mirrors_cache
+
+    repo_slug = resolve_update_repo()
+    raw_url = f"https://raw.githubusercontent.com/{repo_slug}/main/update-mirrors.json"
+    probe_urls = [raw_url, *(mirror_wrap_url(p, raw_url) for p in _BUILTIN_MIRROR_PREFIXES)]
+    loaded: tuple[str, ...] | None = None
+    for url in probe_urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+            with urllib.request.urlopen(req, timeout=_REMOTE_MIRRORS_TIMEOUT_SEC) as resp:
+                body = resp.read(16 * 1024).decode("utf-8", errors="strict")
+            data = json.loads(body)
+            items = data.get("mirrors") if isinstance(data, dict) else data
+            if not isinstance(items, list):
+                continue
+            cleaned: list[str] = []
+            for item in items:
+                safe = _sanitize_mirror_prefix(item)
+                if safe and safe not in cleaned:
+                    cleaned.append(safe)
+                if len(cleaned) >= 6:
+                    break
+            if cleaned:
+                loaded = tuple(cleaned)
+                break
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError):
+            continue
+
+    with _remote_mirrors_lock:
+        _remote_mirrors_cache = loaded
+        _remote_mirrors_expiry = time.monotonic() + (_REMOTE_MIRRORS_TTL_SEC if loaded else _REMOTE_MIRRORS_ERR_TTL_SEC)
+    return loaded
+
+
 def _builtin_mirror_prefixes() -> tuple[str, ...]:
     raw = (os.environ.get("CS2_INSIGHT_UPDATE_MIRROR_PRESETS") or "").strip()
     if raw:
         parts = [p.strip().rstrip("/") for p in raw.split(",") if p.strip()]
         if parts:
             return tuple(parts)
+    remote = _fetch_remote_mirror_presets()
+    if remote:
+        return remote
     return _BUILTIN_MIRROR_PREFIXES
 
 
@@ -502,6 +579,7 @@ def build_update_payload(current_version: str, current_source: str, *, force_ref
         "release_url": f"https://github.com/{repo_slug}/releases",
         "update_repo": repo_slug,
         "downloads": {"setup_url": None, "zip_url": None},
+        "mirror_download_url": None,
         "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "error": None,
         "update_mirror_setting": _update_mirror_setting(),
@@ -533,6 +611,9 @@ def build_update_payload(current_version: str, current_source: str, *, force_ref
     base["downloads"]["setup_url"] = setup_u
     base["downloads"]["zip_url"] = zip_u
     base["update_via_mirror"] = mirror_used
+    if setup_u and mirror_presets:
+        preferred = mirror_used or mirror_presets[0]
+        base["mirror_download_url"] = mirror_wrap_url(preferred, unwrap_github_url(str(setup_u)))
     _apply_mirror_to_payload(base, mirror_used)
     _apply_version_compare(base, current_version=current_version, current_source=current_source, tag=tag)
 

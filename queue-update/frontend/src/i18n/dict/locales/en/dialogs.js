@@ -168,6 +168,7 @@ export default {
   "dialog.updateDownloadSetup": "Download Setup",
   "dialog.updateDownloadZip": "Portable zip",
   "dialog.updateOpenGithub": "Open on GitHub",
+  "dialog.updateMirrorDownload": "Download via mirror",
   "dialog.updateClose": "Close",
   "dialog.recordBlockedTitle": "Cannot start recording",
   "dialog.recordingInterruptedTitle": "Recording interrupted",

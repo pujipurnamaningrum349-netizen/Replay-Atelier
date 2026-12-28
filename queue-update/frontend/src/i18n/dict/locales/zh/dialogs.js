@@ -168,6 +168,7 @@ export default {
   "dialog.updateDownloadSetup": "下载 Setup",
   "dialog.updateDownloadZip": "便携 zip",
   "dialog.updateOpenGithub": "在 GitHub 打开",
+  "dialog.updateMirrorDownload": "用镜像下载安装包",
   "dialog.updateClose": "关闭",
   "dialog.recordBlockedTitle": "无法开始录制",
   "dialog.recordingInterruptedTitle": "录制意外中断",

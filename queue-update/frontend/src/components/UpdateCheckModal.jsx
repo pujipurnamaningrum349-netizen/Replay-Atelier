@@ -61,6 +61,17 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
   const notes = String(info.release_notes || "").trim();
   const mirror = info.update_via_mirror ? String(info.update_via_mirror) : "";
   const releaseUrl = info.release_url ? String(info.release_url) : `${repoUrl}/releases`;
+  const mirrorDownloadUrl = (() => {
+    const direct = String(info.mirror_download_url || "").trim();
+    if (direct.startsWith("https://")) return direct;
+    const setup = String(info.setup_url || "").trim();
+    const presets = Array.isArray(info.update_mirror_presets) ? info.update_mirror_presets : [];
+    const prefix = String(presets[0] || "").trim().replace(/\/+$/, "");
+    if (prefix.startsWith("https://") && setup.startsWith("https://github.com/")) {
+      return `${prefix}/${setup}`;
+    }
+    return "";
+  })();
   const updateMode = normalizeUpdateMode(info.update_mode);
   const isForce = updateMode === "force";
   const percent = Number(info.progress?.percent);
@@ -284,7 +295,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-cs2-border-subtle bg-cs2-bg-elevated/40 px-5 py-3">
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             {releaseUrl ? (
               <a
                 href={releaseUrl}
@@ -294,6 +305,17 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                 {t("dialog.updateOpenGithub")}
+              </a>
+            ) : null}
+            {mirrorDownloadUrl && ["available", "downloading", "error", "cancelled"].includes(status) ? (
+              <a
+                href={mirrorDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cs2-accent transition-colors hover:underline"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden />
+                {t("dialog.updateMirrorDownload")}
               </a>
             ) : null}
           </div>

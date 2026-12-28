@@ -1481,6 +1481,10 @@ export default function App() {
           release_url: statusPayload?.release_url ?? prev?.release_url ?? "",
           update_repo: statusPayload?.update_repo ?? prev?.update_repo ?? "",
           update_via_mirror: statusPayload?.update_via_mirror ?? prev?.update_via_mirror ?? null,
+          update_mirror_presets: Array.isArray(statusPayload?.update_mirror_presets)
+            ? statusPayload.update_mirror_presets
+            : (prev?.update_mirror_presets || []),
+          mirror_download_url: statusPayload?.mirror_download_url ?? prev?.mirror_download_url ?? null,
           setup_url: statusPayload?.setup_url ?? prev?.setup_url ?? null,
           zip_url: statusPayload?.zip_url ?? prev?.zip_url ?? null,
           file_path: statusPayload?.file_path ?? prev?.file_path ?? null,
