@@ -14,7 +14,7 @@ foreach($run in 1,2){
     $lang=if($run -eq 1){'chinesesimplified'}else{'english'}
     Invoke-SetupTest $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOLAUNCH /NOICONS /TASKS="""" /LANG=$lang /DIR=""$target"" /LOG=""$dir\install-$run.log"""
     if ((Get-ItemProperty $key).InstallLocation.TrimEnd('\') -ne $target) {throw 'Unexpected install location'}
-    foreach($f in 'Replay-Atelier.exe','web\index.html','LICENSE','LICENSE.zh-CN.txt','backend\app\update_info.py','python\python.exe','tools\HLAE\HLAE.exe'){
+    foreach($f in 'Replay-Atelier.exe','web\index.html','LICENSE','LICENSE.zh-CN.txt','backend\app\update_info.py','pov\weather_effects\map_visual_effects.vpk','python\python.exe','tools\HLAE\HLAE.exe'){
         if ((Get-FileHash "$target\$f").Hash -ne (Get-FileHash "$dir\stage\$f").Hash){throw "Mismatch $f"}
     }
     if($run -eq 1){

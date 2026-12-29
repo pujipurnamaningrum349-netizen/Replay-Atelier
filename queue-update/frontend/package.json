@@ -1,7 +1,7 @@
 {
   "name": "cs2-insight-agent",
   "private": true,
-  "version": "2.9.7",
+  "version": "2.9.8",
   "packageManager": "pnpm@12.14.0",
   "type": "module",
   "scripts": {

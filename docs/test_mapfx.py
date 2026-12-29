@@ -63,10 +63,24 @@ class MapFXTests(unittest.TestCase):
             csgo = Path(folder) / "csgo"
             csgo.mkdir()
             for weather in ("rain", "snow", "sleet"):
-                self.assertIsNone(fx.resolve_weather_assets(csgo, ROOT / "pov", "de_dust2", weather))
+                self.assertIsNone(fx.resolve_weather_assets(csgo, Path(folder) / "empty-pov", "de_dust2", weather))
             self.assertIsNone(fx.resolve_weather_assets(csgo, ROOT / "pov", "de_cache", "default"))
             self.assertEqual(normalize_weather_effect_id(" SLEET "), "sleet")
             self.assertIsNone(PovHudManager(None).incompatible_weather_map(Path("unused"), "default"))
+
+    def test_installer_pack_preferred_and_workshop_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            csgo = root / "steamapps/common/CS2/game/csgo"
+            installed = root / "pov/weather_effects" / fx.PACK
+            workshop = root / "steamapps/workshop/content/730" / fx.ITEM / f"{fx.ITEM}_dir.vpk"
+            for file in (installed, workshop):
+                file.parent.mkdir(parents=True)
+                file.touch()
+            with patch.object(fx, "WorkshopPack", side_effect=[installed, ValueError("invalid"), workshop]), \
+                    patch.object(fx, "_workshop_assets", side_effect=lambda pack, *_: pack):
+                for expected in (installed, workshop):
+                    self.assertEqual(fx.resolve_weather_assets(csgo, root / "pov", "de_mirage", "snow"), expected)
 
     def test_particle_conflicts_and_hud_preservation(self):
         original = {"panorama/test.vjs_c": b"hud"}

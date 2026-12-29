@@ -18,6 +18,7 @@ import API from "../api/api";
 import { calibrateObs, getObsConfigStatus } from "../api/obsConfigCenter";
 import { useT } from "../i18n/useT.js";
 import { useLocaleStore } from "../i18n/localeStore.js";
+import { useMapLanguageStore } from "../i18n/mapLanguageStore.js";
 import { useAppShell } from "../context/AppShellContext";
 import { desktopBridge } from "../desktop/desktopBridge.js";
 import RecordingParamsPage from "./RecordingParamsPage";
@@ -198,6 +199,8 @@ export default function SettingsPage() {
   const hideInputNotice = useQueueNotices((s) => s.hidden);
   const setHideInputNotice = useQueueNotices((s) => s.setHidden);
   const t = useT();
+  const mapLanguage = useMapLanguageStore((s) => s.mapLanguage);
+  const setMapLanguage = useMapLanguageStore((s) => s.setMapLanguage);
   const [searchParams, setSearchParams] = useSearchParams();
   const [config, setConfig] = useState(() => cachedSettingsConfig);
   const [savedConfig, setSavedConfig] = useState(() => cachedSettingsConfig);
@@ -1158,7 +1161,7 @@ export default function SettingsPage() {
                 {shell.libraryAccounts && <LibraryAccounts hidden={hidden} directory={shell.libraryAccounts} />}
                 <RecordingPreferences hidden={hidden} />
                 <WorkshopSettings />
-                <SettingsGroup title={t("settings.groupInterface")} search={hidden(t("settings.groupInterface"), t("settings.labelLocale"), t("settings.localeZh"), t("settings.localeEn"), t("settings.labelBackground"), t("settings.showGuideOnStartup"))}>
+                <SettingsGroup title={t("settings.groupInterface")} search={hidden(t("settings.groupInterface"), t("settings.labelLocale"), t("settings.labelMapLanguage"), t("settings.mapLanguageAuto"), t("settings.localeZh"), t("settings.localeEn"), t("settings.labelBackground"), t("settings.showGuideOnStartup"))}>
                   <SettingsRow label={t("settings.labelLocale")} search={hidden(t("settings.groupInterface"), t("settings.labelLocale"), t("settings.localeZh"), t("settings.localeEn"))}>
                     <Segmented ariaLabel={t("settings.labelLocale")} value={config.locale ?? "auto"} onChange={v => {
                   const previousLocale = config.locale ?? "auto";
@@ -1189,6 +1192,21 @@ export default function SettingsPage() {
                   value: "en",
                   label: t("settings.localeEn")
                 }]} />
+                  </SettingsRow>
+                  <SettingsRow label={t("settings.labelMapLanguage")} description={t("settings.mapLanguageDesc")} search={hidden(t("settings.groupInterface"), t("settings.labelLocale"), t("settings.labelMapLanguage"), t("settings.mapLanguageAuto"), t("settings.localeZh"), t("settings.localeEn"))}>
+                    <Segmented
+                      ariaLabel={t("settings.labelMapLanguage")}
+                      value={mapLanguage}
+                      onChange={v => {
+                        setMapLanguage(v);
+                        reportSetting(["地图名称语言", "Map Name Language"]);
+                      }}
+                      options={[
+                        { value: "auto", label: t("settings.mapLanguageAuto") },
+                        { value: "zh", label: t("settings.localeZh") },
+                        { value: "en", label: t("settings.localeEn") },
+                      ]}
+                    />
                   </SettingsRow>
                   <SettingsRow label={t("settings.labelBackground")} description={t("settings.backgroundShort")} search={hidden(t("settings.groupInterface"), t("settings.labelBackground"))}>
                     <SelectInput ariaLabel={t("settings.labelBackground")} value={background} onChange={changeBackground} options={[{

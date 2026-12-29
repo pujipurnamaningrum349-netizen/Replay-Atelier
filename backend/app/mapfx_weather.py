@@ -1,4 +1,4 @@
-"""Read pinned MapFX Workshop resources without installing or modifying them."""
+"""Read verified bundled or Workshop MapFX resources without installing or modifying them."""
 
 from __future__ import annotations
 
@@ -167,14 +167,14 @@ def resolve_weather_assets(csgo: Path, pov: Path, name: str, weather: str,
             resolve_main_map_source(csgo_dir=csgo, manifest=manifest, map_name=name)
             return WeatherAssets(manifest, root, "builtin", {})
         except (OSError, ValueError, ChromaMainMapError) as exc:
-            logger.info("Checking Workshop rain for %s: %s", name, exc)
+            logger.info("Checking MapFX rain for %s: %s", name, exc)
 
     workshop = next((p for p in csgo.parents if p.name.lower() == "steamapps"), None)
-    candidates = []
+    # Prefer the frost-capable pack over an older Workshop subscription.
+    candidates = [pov / "weather_effects" / PACK]
     if workshop:
         item = workshop / "workshop" / "content" / "730" / ITEM
         candidates.extend((item / f"{ITEM}_dir.vpk", item / PACK, item / "materials" / PACK))
-    candidates.append(pov / "weather_effects" / PACK)
     for path in candidates:
         if not path.is_file():
             continue

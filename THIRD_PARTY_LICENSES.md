@@ -5,7 +5,7 @@
 ## Upstream & Referenced Repositories
 
 - **CS2-MapFX v0.2.1** ([LiTA8341](https://github.com/LiTA8341/CS2-MapFX/tree/v0.2.1))
-  - 参考资源包版本校验、结霜场景选择与雨夹雪粒子映射。创意工坊资源由用户通过 Steam 订阅，未随应用分发。
+  - 参考资源包版本校验、结霜场景选择与雨夹雪粒子映射。安装版附带 [Map Visual Effects Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3856473030)（2026.12.25-mapfx.4）。该资源包的分发许可独立于 MapFX 源码 MIT 许可。游戏及第三方资源权利归各自权利人所有。
   - MIT License，Copyright (c) 2026 LiTA8341。许可全文见下文。
 
 - **CS2 Insight Agent** (`https://github.com/DrEAmSs59/CS2-insight-agent`)

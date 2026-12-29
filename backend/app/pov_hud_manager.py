@@ -1515,7 +1515,7 @@ class PovHudManager:
                         effective_map_name, selected_weather, staging_dir,
                     )
                     if assets is None or assets.root is None:
-                        raise PovHudError(f"{effective_map_name} 缺少匹配的天气资源，请检查地图和 MapFX 订阅。")
+                        raise PovHudError(f"{effective_map_name} 缺少匹配的天气资源，请检查地图和内置 MapFX 资源。")
                     weather_manifest = assets.manifest
                     if assets.layers:
                         package_bytes = assets.compose_layers(package_bytes)

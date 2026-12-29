@@ -6,6 +6,7 @@ data/demo-cache/
 
 # Installer build artifacts & large third-party binary runtimes (>100MB / distributed via GitHub Releases)
 dist/
+/pov/weather_effects/map_visual_effects.vpk
 media/
 tools/
 python/

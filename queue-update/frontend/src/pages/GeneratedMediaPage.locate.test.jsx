@@ -54,3 +54,10 @@ it("warns if the recording was removed instead of highlighting another row", asy
   await screen.findByText(/no longer available|找不到这条素材/i);
   expect(document.querySelector('[aria-current="location"]')).toBeNull();
 });
+
+it("allows dismissing the similar recording notice with the close button", () => {
+  render(<MemoryRouter><SimilarRecordings matches={[{ id: 9, path: "C:/video/9/match.mp4" }]} en={false} /></MemoryRouter>);
+  expect(screen.getByText("此前录过相似片段")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "关闭相似片段提示" }));
+  expect(screen.queryByText("此前录过相似片段")).toBeNull();
+});

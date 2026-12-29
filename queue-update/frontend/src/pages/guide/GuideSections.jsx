@@ -236,8 +236,8 @@ function FeatureHighlights() {
       tag: en ? "Atmosphere" : "氛围画面",
       title: en ? "Skybox, waxed floors & weather" : "天空盒、打蜡反光与雨雪效果",
       desc: en
-        ? "In the recording queue bottom bar or Recording Params, swap the skybox or switch map appearance between default, waxed reflections, rain, snow and sleet. Subscribe to MapFX (3856473030) in the CS2 Workshop for the additional weather assets."
-        : "在录制队列底部快捷栏或参数页，可一键切换地图材质（原版 / 打蜡 / 下雨 / 下雪 / 雨夹雪）和替换天空盒。请在 CS2 创意工坊订阅 MapFX（3856473030）获取扩展天气资源。",
+        ? "In the recording queue bottom bar or Recording Params, swap the skybox or switch map appearance between default, waxed reflections, rain, snow and sleet. The installer includes MapFX weather assets. Supported map versions need no Workshop subscription."
+        : "在录制队列底部快捷栏或参数页，可一键切换地图材质（原版 / 打蜡 / 下雨 / 下雪 / 雨夹雪）和替换天空盒。安装版内置 MapFX 天气资源，地图版本匹配即可使用，无需订阅创意工坊。",
       action: en ? "Open queue" : "去队列体验",
     },
     {

@@ -76,7 +76,7 @@ export default function SelectMenu({
     : null;
 
   const coords = usePopup(open, triggerRef, Number(popoverMinWidth) || 0,
-    Math.min(284, items.length * 36 + 16), "start", ".lib-folder-select, .lib-account-filter");
+    Math.min(380, items.length * 36 + 16), "start", ".lib-folder-select, .lib-account-filter");
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -245,7 +245,7 @@ export default function SelectMenu({
                     disabled={item.disabled}
                     onMouseEnter={() => { if (sIdx >= 0) setActiveIndex(sIdx); }}
                     onClick={() => !item.disabled && commit(item.value)}
-                    className={`ra-select-option flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`ra-select-option flex w-full items-center justify-between gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-[12px] transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40 ${
                       selected
                         ? "bg-cs2-accent-soft font-semibold text-cs2-accent"
                         : highlighted

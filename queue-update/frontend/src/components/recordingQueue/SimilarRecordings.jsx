@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Film, Play } from "lucide-react";
+import { Film, Play, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import API, {getRecordedClipStreamUrl} from "../../api/api";
 import Modal from "../ui/Modal";
@@ -34,9 +34,19 @@ export function useSimilarRecordings(queue) {
 
 export function SimilarRecordings({matches,en}) {
   const [preview,setPreview] = useState(null);
-  if (!matches?.length) return null;
+  const [dismissedKey,setDismissedKey] = useState("");
+  const matchKey = (matches || []).map(m=>m.id).join(",");
+  if (!matches?.length || dismissedKey === matchKey) return null;
   return <section className="mb-3 space-y-1 rounded-lg border border-cs2-amber-border bg-cs2-amber-surface p-2.5 text-xs text-cs2-amber-on-surface">
-    <strong>{en ? "Similar footage already recorded" : "此前录过相似片段"}</strong>
+    <div className="flex items-center justify-between gap-2">
+      <strong>{en ? "Similar footage already recorded" : "此前录过相似片段"}</strong>
+      <button type="button" onClick={()=>setDismissedKey(matchKey)}
+        aria-label={en ? "Dismiss similar recording notice" : "关闭相似片段提示"}
+        title={en ? "Dismiss" : "关闭提示"}
+        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-black/10">
+        <X size={13} aria-hidden />
+      </button>
+    </div>
     {matches.map(m=><div key={m.id} className="flex items-center gap-3">
       <span className="min-w-0 flex-1 truncate" title={m.path}>{m.path.split(/[\\/]/).pop()}</span>
       <button className="inline-flex shrink-0 items-center gap-1" onClick={()=>setPreview(m)}><Play size={12}/>{en?"Preview":"预览"}</button>

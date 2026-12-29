@@ -48,7 +48,7 @@ def weather_profile(demo: Path, cs2: Path, assets_root: Path, preset: str):
         except ChromaSkyboxChildError as exc:
             raise ValueError("无法检查本机 Train 覆雪资源。") from exc
     elif resolve_weather_assets(csgo, assets_root, map_name, weather) is None:
-        raise ValueError(f"{map_name} 缺少匹配的天气资源，请检查地图版本和 MapFX 工坊订阅。")
+        raise ValueError(f"{map_name} 缺少匹配的天气资源，请检查地图版本和内置 MapFX 资源。")
     return (
         {"map": map_name, "preset": preset, "weather": weather, "skybox": skybox,
          "lightning": lightning, "covered_surfaces": covered_surfaces},

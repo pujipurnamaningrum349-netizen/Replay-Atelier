@@ -124,5 +124,7 @@ export default function Modal({
     </div>
   );
 
-  return workspaceEl ? createPortal(modalNode, workspaceEl) : modalNode;
+  if (workspaceEl) return createPortal(modalNode, workspaceEl);
+  if (typeof document !== "undefined") return createPortal(modalNode, document.body);
+  return modalNode;
 }

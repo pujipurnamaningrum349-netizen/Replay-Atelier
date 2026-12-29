@@ -19,6 +19,7 @@ it("queues only chosen cuts with exact timing and a different POV without deleti
   API.get.mockResolvedValue({data:source});
   const save=vi.fn();
   render(<RetakeDialog records={[record]} onSave={save} onClose={vi.fn()} en/>);
+  expect(screen.getByRole("dialog").parentElement).toBe(document.body);
   await screen.findByText(/Bravo/);
   fireEvent.click(screen.getByLabelText("Select cut 1"));
   fireEvent.click(screen.getByText("#2 · Alpha"));

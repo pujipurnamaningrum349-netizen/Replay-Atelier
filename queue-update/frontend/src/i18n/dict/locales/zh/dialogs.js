@@ -60,7 +60,7 @@ export default {
   "playDemo.mapMaterialTitle": "地图材质",
   "playDemo.appearanceSection": "画面风格",
   "playDemo.sessionOnly": "仅用于本次播放",
-  "playDemo.mapMaterialHint": "本次高级播放可选择地图材质或雨雪效果。部分天气需要订阅 MapFX（3856473030），不会修改录制预设。",
+  "playDemo.mapMaterialHint": "本次高级播放可选择地图材质或雨雪效果。安装版内置 MapFX 天气资源，不会修改录制预设。",
   "playDemo.mapMaterialSelectLabel": "高级播放地图材质",
   "playDemo.weatherEffectTitle": "天气效果",
   "playDemo.weatherEffectHint": "雨天默认使用 Train 阴天天空、Train 环境后处理，以及减半后的编译太阳（保留阴影）；天空盒仍可单独选择。",

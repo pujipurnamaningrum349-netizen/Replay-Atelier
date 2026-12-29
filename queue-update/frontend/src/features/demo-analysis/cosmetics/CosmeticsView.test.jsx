@@ -490,7 +490,7 @@ describe("CosmeticsView", () => {
   });
 
   test("uses a flat background for the item detail preview", () => {
-    const { container } = render(
+    const { baseElement } = render(
       <CosmeticsView
         selectedPlayer={{ name: "JW", steamid64: STEAM_ID }}
         workspace={{ cosmetics: { players: { [STEAM_ID]: [cosmetic()] } } }}
@@ -499,7 +499,7 @@ describe("CosmeticsView", () => {
     );
 
     fireEvent.click(screen.getAllByRole("button", { name: /★ M9 刺刀/ })[0]);
-    const preview = container.querySelector("[data-cosmetic-detail-preview]");
+    const preview = baseElement.querySelector("[data-cosmetic-detail-preview]");
     expect(preview).toBeTruthy();
     expect(preview.className).not.toContain("cosmetic-preview-surface");
   });
@@ -517,7 +517,7 @@ describe("CosmeticsView", () => {
   });
 
   test("opens the hosted viewer without its light backdrop", () => {
-    const { container } = render(
+    const { baseElement } = render(
       <CosmeticsView
         selectedPlayer={{ name: "JW", steamid64: STEAM_ID }}
         workspace={{ cosmetics: { players: { [STEAM_ID]: [cosmetic()] } } }}
@@ -527,11 +527,11 @@ describe("CosmeticsView", () => {
 
     const card = screen.getAllByRole("button", { name: /★ M9 刺刀/ })[0];
     fireEvent.click(card);
-    fireEvent.click(container.querySelector("[data-cosmetic-open-3d]"));
+    fireEvent.click(baseElement.querySelector("[data-cosmetic-open-3d]"));
 
-    const frame = container.querySelector("[data-cosmetic-inspect-stage] iframe");
+    const frame = baseElement.querySelector("[data-cosmetic-inspect-stage] iframe");
     expect(new URL(frame.getAttribute("src")).searchParams.get("bg")).toBe("0");
-    expect(container.querySelector("[data-cosmetic-inspect-stage]")).toBeTruthy();
+    expect(baseElement.querySelector("[data-cosmetic-inspect-stage]")).toBeTruthy();
   });
 
   test("shows seed, wear, asset id and custom name in the hover information card", () => {

@@ -60,7 +60,7 @@ export default {
   "playDemo.mapMaterialTitle": "Map material",
   "playDemo.appearanceSection": "Appearance",
   "playDemo.sessionOnly": "This playback session only",
-  "playDemo.mapMaterialHint": "Choose a map material or weather for this playback only. Some effects require MapFX (3856473030). Your recording preset stays unchanged.",
+  "playDemo.mapMaterialHint": "Choose a map material or weather for this playback only. The installer includes MapFX weather assets. Your recording preset stays unchanged.",
   "playDemo.mapMaterialSelectLabel": "Advanced playback map material",
   "playDemo.weatherEffectTitle": "Weather effect",
   "playDemo.weatherEffectHint": "Rain uses Train's overcast sky, Train's environment post-process, and a half-strength compiled sun (shadows remain) by default. Skybox remains independently selectable.",

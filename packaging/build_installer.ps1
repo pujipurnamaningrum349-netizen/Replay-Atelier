@@ -57,6 +57,12 @@ foreach ($file in @('python\python.exe','media\bin\ffmpeg.exe','media\bin\ffprob
 foreach ($match in [regex]::Matches((Get-Content "$stage\web\index.html" -Raw),'\./assets/([^"]+)')) {
     if (!(Test-Path -LiteralPath "$stage\web\assets\$($match.Groups[1].Value)")) {throw 'Missing web resource'}
 }
+# Keep the authorized resource in the installer only.
+$weatherPack = Join-Path $stage 'pov\weather_effects\map_visual_effects.vpk'
+if (!(Test-Path -LiteralPath $weatherPack -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $weatherPack -Algorithm SHA256).Hash -ne 'cca8d90420f94e8b5c2544c143cbafc5e39ad822d4605fe373baf178127d9d46') {
+    throw 'Missing or invalid MapFX 2026.12.25-mapfx.4. Provide the authorized inner map_visual_effects.vpk in pov\weather_effects.'
+}
 $opts=@('/Qp',"/DMyAppVersion=$version","/DMyAppNumericVersion=$numericVersion","/DStageDir=$stage","/DOutputDir=$work")
 if ($FastCompression) { $opts+='/DFastCompression=1' }
 if ($SandboxTest) { $opts+="/DSandboxId=ReplayAtelier-Test-$buildId" }
