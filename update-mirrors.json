@@ -1,7 +1,12 @@
 {
-  "version": 1,
+  "version": 2,
   "mirrors": [
     "https://gh-proxy.com",
     "https://ghproxy.net"
+  ],
+  "download_mirrors": [
+    "https://github.chenc.dev",
+    "https://gh.monlor.com",
+    "https://fastgit.cc"
   ]
 }

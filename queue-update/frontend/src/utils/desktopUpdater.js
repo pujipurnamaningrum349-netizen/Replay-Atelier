@@ -11,6 +11,10 @@ export function normalizeUpdateMode(value) {
   return String(value || "").trim().toLowerCase() === "force" ? "force" : "normal";
 }
 
+function downloadHost(url) {
+  try { return new URL(url).hostname; } catch { return ""; }
+}
+
 function createBackendGitHubUpdateCheck(onStatus, canInstall) {
   let cancelled = false;
   let confirmWait = null;
@@ -120,7 +124,7 @@ function createBackendGitHubUpdateCheck(onStatus, canInstall) {
     emit({
       status: "downloading",
       ...base,
-      progress: { percent: 0, downloaded_bytes: 0, total_bytes: 0 },
+      progress: { phase: "verifying" },
     });
 
     try {
@@ -128,6 +132,7 @@ function createBackendGitHubUpdateCheck(onStatus, canInstall) {
       await API.post("/app/update/download");
       if (cancelled) { await API.post("/app/update/cancel"); return; }
     } catch (error) {
+      if (cancelled) return;
       emit({
         status: "error",
         ...base,
@@ -153,6 +158,10 @@ function createBackendGitHubUpdateCheck(onStatus, canInstall) {
               status: "downloading",
               ...base,
               progress: {
+                phase: st.phase || "transferring",
+                source: downloadHost(st.download_url),
+                parallel_hosts: st.phase === "parallel" && Array.isArray(st.parallel_hosts) ? st.parallel_hosts : [],
+                bytes_per_second: Number(st.bytes_per_second) || 0,
                 percent: Number(st.percent) || 0,
                 downloaded_bytes: Number(st.downloaded_bytes) || 0,
                 total_bytes: Number(st.total_bytes) || 0,
@@ -202,6 +211,7 @@ function createBackendGitHubUpdateCheck(onStatus, canInstall) {
           resolve();
         } catch (error) {
           clearPoll();
+          if (cancelled) { resolve(); return; }
           emit({
             status: "error",
             ...base,

@@ -10,6 +10,31 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("reports the actual transfer host and stops polling after browser handoff", async () => {
+  vi.useFakeTimers();
+  const postMessage = vi.fn();
+  vi.stubGlobal("chrome", { webview: { postMessage } });
+  API.get.mockResolvedValueOnce({ data: { update_available: true, downloads: { setup_url: "mock.exe" } } })
+    .mockResolvedValueOnce({ data: {
+      status: "downloading", phase: "switching", bytes_per_second: 0,
+      download_url: "https://mirror.example/https://github.com/org/repo/file.exe",
+    } })
+    .mockResolvedValueOnce({ data: { status: "downloaded", file_path: "test.exe" } });
+  API.post.mockResolvedValue({ data: {} });
+  const notify = vi.fn();
+  const check = createDesktopUpdateCheck(notify);
+  check.start();
+  await vi.advanceTimersByTimeAsync(0);
+  check.confirm();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notify.mock.calls.at(-1)[0].progress).toMatchObject({ phase: "switching", source: "mirror.example" });
+  check.cancel();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(API.post).toHaveBeenLastCalledWith("/app/update/cancel");
+  expect(API.get).toHaveBeenCalledTimes(2);
+  expect(postMessage).not.toHaveBeenCalled();
+});
+
 it.each([false, true])("waits for idle before transferring to the installer, cancelled=%s", async cancel => {
   vi.useFakeTimers();
   const postMessage = vi.fn();

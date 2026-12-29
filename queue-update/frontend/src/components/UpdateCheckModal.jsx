@@ -16,11 +16,31 @@ import { WorkspaceLayer } from "./ui/WorkspaceBounds.jsx";
 import { useT } from "../i18n/useT.js";
 import { normalizeUpdateMode } from "../utils/desktopUpdater";
 
-function formatMegabytes(bytes) {
+function formatSize(bytes) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value <= 0) return "";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+function githubInstaller(repo, version, setup) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+\.\d+\.\d+(?:-atelier\.\d+)?$/.test(version)) return "";
+  for (const tag of [`v${version}`, version]) {
+    const asset = `https://github.com/${repo}/releases/download/${tag}/Replay-Atelier-Setup-${version}.exe`;
+    if (String(setup || "").endsWith(asset)) return asset;
+  }
+  return "";
+}
+
+const phaseKeys = {
+  parallel: "dialog.updateParallel",
+  testing: "dialog.updateTestingSources",
+  verifying: "dialog.updateVerifying",
+  connecting: "dialog.updateConnecting",
+  switching: "dialog.updateSwitching",
+  checking: "dialog.updateCheckingFile",
+};
 
 /** GitHub Releases 检查与一键更新弹窗 */
 export default function UpdateCheckModal({ open, info, onClose, onCancel, onConfirm, title, busy = false }) {
@@ -76,8 +96,15 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
   const isForce = updateMode === "force";
   const percent = Number(info.progress?.percent);
   const hasPercent = Number.isFinite(percent);
-  const downloadedMb = formatMegabytes(info.progress?.downloaded_bytes);
-  const totalMb = formatMegabytes(info.progress?.total_bytes);
+  const downloadedMb = formatSize(info.progress?.downloaded_bytes);
+  const totalMb = formatSize(info.progress?.total_bytes);
+  const speed = formatSize(info.progress?.bytes_per_second);
+  const source = info.progress?.source;
+  const hosts = info.progress?.parallel_hosts?.join(" · ");
+  const installer = githubInstaller(repo, latest, info.setup_url);
+  const showManual = ["available", "downloading", "error", "cancelled"].includes(status)
+    && !(isForce && status === "downloading");
+  const stopForBrowser = status === "downloading" ? () => onCancel?.() : undefined;
   const upToDate = status === "not-available";
   const isAvailable = status === "available";
   const isDownloading = status === "downloading" || status === "downloaded";
@@ -124,13 +151,13 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="inline-flex items-center gap-2 font-medium text-cs2-text-primary">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-cs2-orange" aria-hidden />
-            {t("dialog.updateDownloading")}
+            {t(phaseKeys[info.progress?.phase] || "dialog.updateDownloading")}
           </span>
           <span className="font-mono text-[11px] text-cs2-text-secondary">
             {downloadedMb && totalMb
               ? `${downloadedMb} / ${totalMb}`
               : downloadedMb || ""}
-            {hasPercent ? ` (${Math.round(percent)}%)` : ""}
+            {hasPercent && downloadedMb ? ` (${percent < 0.1 ? "<0.1" : percent}%)` : ""}
           </span>
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-cs2-bg-active">
@@ -139,6 +166,12 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
             style={{ width: `${Math.max(0, Math.min(100, hasPercent ? percent : 0))}%` }}
           />
         </div>
+        {(source || hosts) && (
+          <div className="flex items-center justify-between gap-2 text-xs text-cs2-text-secondary">
+            <span className="truncate" title={hosts}>{hosts || (source === "github.com" ? "GitHub" : t("dialog.updateMirrorSource", { host: source }))}</span>
+            {speed && <span className="shrink-0 font-mono">{speed}/s</span>}
+          </div>
+        )}
       </div>
     );
   } else if (status === "downloaded") {
@@ -190,7 +223,7 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
               </h2>
               <p className="mt-0.5 truncate text-[11px] text-cs2-text-muted">
                 GitHub Releases
-                {mirror ? ` · ${t("dialog.updateViaMirror")}${mirror}` : ""}
+                {mirror && !isDownloading ? ` · ${t("dialog.updateViaMirror")}${mirror}` : ""}
               </p>
             </div>
           </div>
@@ -307,9 +340,22 @@ export default function UpdateCheckModal({ open, info, onClose, onCancel, onConf
                 {t("dialog.updateOpenGithub")}
               </a>
             ) : null}
-            {mirrorDownloadUrl && ["available", "downloading", "error", "cancelled"].includes(status) ? (
+            {installer && showManual && (
+              <a
+                href={installer}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={stopForBrowser}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cs2-accent hover:underline"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden />
+                {t(status === "downloading" ? "dialog.updateSwitchBrowser" : "dialog.updateBrowser")}
+              </a>
+            )}
+            {mirrorDownloadUrl && showManual ? (
               <a
                 href={mirrorDownloadUrl}
+                onClick={stopForBrowser}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-cs2-accent transition-colors hover:underline"

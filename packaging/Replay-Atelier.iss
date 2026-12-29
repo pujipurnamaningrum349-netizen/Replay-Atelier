@@ -1,8 +1,8 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "2.9.9"
+  #define MyAppVersion "2.9.10"
 #endif
 #ifndef MyAppNumericVersion
-  #define MyAppNumericVersion "2.9.9.0"
+  #define MyAppNumericVersion "2.9.10.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\stage"

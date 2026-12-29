@@ -10,6 +10,12 @@
 
 ## 安装与升级
 
+[下载最新 Windows 安装包](https://github.com/pujipurnamaningrum349-netizen/Replay-Atelier/releases/latest/download/Replay-Atelier-Setup.exe) · [打开发布页核对版本与校验值](https://github.com/pujipurnamaningrum349-netizen/Replay-Atelier/releases/latest)
+
+从 2.9.10 开始，自动更新会比较 GitHub 和第三方镜像的实际下载速度。大文件下载较慢时，更新器会尝试最多四路并行下载。只想使用 GitHub 时，在「设置 → 更新镜像」选择「仅 GitHub」。旧版首次升级仍使用原有下载器，遇到卡顿可从上方链接手动覆盖安装。
+
+通用下载名 `Replay-Atelier-Setup.exe` 与同一版带版本号的安装包内容相同。手动校验通用下载时，请将文件改为 `SHA256SUMS.txt` 中的版本文件名。
+
 1. 打开 [最新发布页](https://github.com/pujipurnamaningrum349-netizen/Replay-Atelier/releases/latest)，在 **Assets** 中下载 `Replay-Atelier-Setup-版本号.exe`。GitHub 自动生成的 Source code 压缩包只包含源码，缺少桌面运行环境和完整天气包。
 2. 运行安装向导，选择语言和安装位置。安装版带有 Python、HLAE、FFmpeg、ffprobe 和 Source 2 Viewer。缺少 Microsoft Edge WebView2 Runtime 时，安装向导需要联网补装。
 3. 打开「上手指南」检查录制环境。游戏装在其他 Steam 库时，在设置里选择实际的 `game\bin\win64\cs2.exe`。
@@ -179,7 +185,7 @@ Pop-Location
 
 当前源码树缺少 `queue-update/backend/tests/fixtures/lite_cut/` 下四份测试 JSON，完整 Vitest 套件会报告相关文件未加载。安装版运行时不依赖这些测试数据。
 
-准备好依赖后运行以下命令。版本号来自 `backend/app/release_version.txt`，构建结果在 `dist/` 下，包括安装程序与 `SHA256SUMS.txt`。
+准备好依赖后运行以下命令。版本号来自 `backend/app/release_version.txt`，构建结果在 `dist/` 下，包括安装程序与 `SHA256SUMS.txt`。发布时另将同一个安装包以 `Replay-Atelier-Setup.exe` 为名上传，核对两份文件的 SHA-256 相同，以保持通用下载链接有效。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
