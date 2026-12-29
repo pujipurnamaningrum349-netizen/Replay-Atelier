@@ -58,6 +58,7 @@ _cache: dict[str, Any] | None = None
 _cache_expiry: float = 0.0
 _TTL_SEC = 90.0
 _ERROR_TTL_SEC = 600.0
+_api_retry_at = 0.0
 
 
 def normalize_release_tag(tag_name: str) -> str:
@@ -413,6 +414,9 @@ def _guess_download_urls(tag_raw: str, tag_norm: str) -> tuple[str, None]:
 
 
 def _fetch_latest_release_dict(mirror_prefix: str | None = None, *, timeout_sec: float = 4.0) -> dict[str, Any]:
+    global _api_retry_at
+    if not mirror_prefix and time.monotonic() < _api_retry_at:
+        raise urllib.error.URLError("GitHub API rate limit")
     latest_api = _github_latest_api()
     api_url = mirror_wrap_url(mirror_prefix, latest_api) if mirror_prefix else latest_api
     headers: dict[str, str] = {
@@ -424,8 +428,19 @@ def _fetch_latest_release_dict(mirror_prefix: str | None = None, *, timeout_sec:
     if token and not mirror_prefix:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(api_url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if not mirror_prefix and exc.code in (403, 429):
+            headers = exc.headers or {}
+            retry = headers.get("Retry-After", "")
+            reset = headers.get("X-RateLimit-Reset", "")
+            delay = int(retry) if retry.isdigit() else 60
+            if headers.get("X-RateLimit-Remaining") == "0" and reset.isdigit():
+                delay = max(delay, int(reset) - time.time() + 1)
+            _api_retry_at = time.monotonic() + min(max(delay, 1), 7200)
+        raise
 
 
 def _fetch_latest_release_dict_via_redirect(mirror_prefix: str | None = None, *, timeout_sec: float = 4.0) -> dict[str, Any]:
@@ -673,9 +688,66 @@ def _safe_setup_filename(version: str) -> str:
     return f"Replay-Atelier-Setup-{clean}.exe"
 
 
+def _official_asset_request(url: str, *, probe: bool = False):
+    headers = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
+    if probe:
+        headers["Range"] = "bytes=0-0"
+    response = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=12)
+    target = urlparse(response.geturl())
+    if target.scheme != "https" or target.netloc.lower() not in {
+        "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+    }:
+        response.close()
+        raise ValueError("安装包校验信息未来自 GitHub 官方发布渠道。")
+    return response
+
+
+def _verified_web_release(version: str) -> tuple[str, str, int]:
+    """Verify latest stable tag, checksum and size without using the REST API or a mirror."""
+    repo = resolve_update_repo()
+    latest = _fetch_latest_release_dict_via_redirect(timeout_sec=10)
+    tag = latest["tag_name"]
+    base = f"https://github.com/{repo}/releases"
+    if tag not in (version, "v" + version) or latest["html_url"] != f"{base}/tag/{tag}":
+        raise ValueError("GitHub 正式版已变动，请重新检查更新。")
+    folder = f"{base}/download/{tag}/"
+    name = _safe_setup_filename(version)
+    with _official_asset_request(folder + "SHA256SUMS.txt") as response:
+        raw = response.read(65537)
+        if response.status != 200 or len(raw) > 65536:
+            raise ValueError("GitHub 发布校验文件不完整或过大。")
+    lines = [line for line in raw.decode("utf-8-sig").splitlines() if line.strip()]
+    matches = [re.fullmatch(r"([0-9a-fA-F]{64}) [ *]" + re.escape(name), line) for line in lines]
+    digests = [m[1].lower() for m in matches if m]
+    if len(digests) != 1:
+        raise ValueError("GitHub 发布校验文件未提供唯一匹配的安装包摘要。")
+    url = folder + name
+    with _official_asset_request(url, probe=True) as response:
+        length = response.headers.get("Content-Length", "")
+        part = re.fullmatch(r"bytes 0-0/([1-9][0-9]*)", response.headers.get("Content-Range", ""))
+        if response.status == 206 and part:
+            size = int(part[1])
+        elif response.status == 200 and length.isdigit():
+            size = int(length)
+        else:
+            size = 0
+        if size < 2 or response.read(1) != b"M":
+            raise ValueError("无法核对 GitHub 安装包大小或文件类型。")
+    return url, digests[0], size
+
+
 def _verified_release(version: str) -> tuple[str, str, int]:
     # Mirrors can transport bytes, but never establish which executable to trust.
-    release = _fetch_latest_release_dict(timeout_sec=10.0)
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-atelier\.[0-9]+)?", version):
+        raise ValueError("安装包版本号无效。")
+    try:
+        release = _fetch_latest_release_dict(timeout_sec=10.0)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (403, 429) and exc.code < 500:
+            raise
+        return _verified_web_release(version)
+    except OSError:
+        return _verified_web_release(version)
     tag = str(release.get("tag_name") or "")
     if tag not in (version, "v" + version) or release.get("draft") or release.get("prerelease"):
         raise ValueError("GitHub 正式版已变动，请重新检查更新。")
@@ -942,21 +1014,18 @@ def test_github_repo_connection() -> dict[str, Any]:
     """Probe direct GitHub and configured mirror reachability for the update repo."""
     repo_slug = resolve_update_repo()
     repo_url = f"https://github.com/{repo_slug}"
-    api_url = f"https://api.github.com/repos/{repo_slug}"
     mode, presets = _resolve_mirror_plan()
 
     def probe_direct() -> tuple[bool, int | None, str | None]:
         started = time.monotonic()
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": _USER_AGENT}
-        token = _github_api_token()
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
         try:
-            req = urllib.request.Request(api_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=4.0) as resp:
-                code = getattr(resp, "status", 200)
-                ms = int((time.monotonic() - started) * 1000)
-                return 200 <= code < 400, ms, None
+            # Test the same direct release route used by update checks, including
+            # its official website fallback when the REST quota is exhausted.
+            release = _fetch_with_api_then_redirect(None, timeout_sec=4.0)
+            ms = int((time.monotonic() - started) * 1000)
+            if not release.get("tag_name"):
+                return False, ms, "未找到正式版本"
+            return True, ms, None
         except urllib.error.HTTPError as exc:
             ms = int((time.monotonic() - started) * 1000)
             if exc.code == 404:

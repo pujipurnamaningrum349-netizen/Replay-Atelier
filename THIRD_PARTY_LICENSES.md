@@ -18,7 +18,7 @@
 - **Source 2 Viewer CLI 21.2** (`https://github.com/ValveResourceFormat/ValveResourceFormat`)
   - 用于读取本机 CS2 模型资源，许可证位于 `tools/source2viewer/`。
 - **FFmpeg & ffprobe** (`https://github.com/FFmpeg-Builds/FFmpeg-Builds`)
-  - 来自 FFmpeg-Builds **`n9.1-60-g6e8d120833-win64-gpl-9.1`**（2026-12-25 构建，GPL-3.0），用于视频编码与天气后期合成，许可证位于 `media/LICENSE.txt`。
+  - 来自 FFmpeg-Builds **`n9.1-68-g08fe207199-win64-gpl-9.1`**（2026-12-28 构建，GPL-3.0），用于视频编码与天气后期合成，许可证位于 `media/LICENSE.txt`。
 - **Three.js 0.187.0** (`https://github.com/mrdoob/three.js`)
   - MIT License，用于 3D 检视器，许可证位于 `atelier/vendor/LICENSE`。
 - **Python Build Standalone / 便携 Python 3.12**
@@ -69,7 +69,7 @@
 ## Bundled / optional Windows runtime pieces
 
 - **CPython Windows runtime** (installer and portable zip): sourced from the Astral `python-build-standalone` project (`install_only` tarball), Python Software Foundation license. See `packaging/windows/python-runtime.json` for the pinned URL.
-- **FFmpeg & ffprobe** are bundled in `media/bin/` in the Replay Atelier Windows installer (from FFmpeg-Builds `n9.1-60-g6e8d120833-win64-gpl-9.1` builds; license at `media/LICENSE.txt`). FFmpeg is a trademark of the FFmpeg project.
+- **FFmpeg & ffprobe** are bundled in `media/bin/` in the Replay Atelier Windows installer (from FFmpeg-Builds `n9.1-68-g08fe207199-win64-gpl-9.1` builds; license at `media/LICENSE.txt`). FFmpeg is a trademark of the FFmpeg project.
 
 ## External FrameMeld runtime
 

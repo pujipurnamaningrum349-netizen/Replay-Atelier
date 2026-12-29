@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "recommended_name": "ffmpeg-n9.1-60-g6e8d120833-win64-gpl-9.1",
-  "reference_version": "n9.1-60-g6e8d120833-20261225",
+  "recommended_name": "ffmpeg-n9.1-68-g08fe207199-win64-gpl-9.1",
+  "reference_version": "n9.1-68-g08fe207199-20261228",
   "required_build_flags": [
     "--enable-libx264",
     "--enable-libdav1d",

@@ -51,8 +51,23 @@ if (!$SkipBuild) {
     Copy-Item -LiteralPath "$root\queue-update\frontend\dist\assets" -Destination "$stage\web\assets" -Recurse
     Copy-Item -LiteralPath "$root\queue-update\frontend\dist\index.html" -Destination "$stage\web" -Force
 }
-foreach ($file in @('python\python.exe','media\bin\ffmpeg.exe','media\bin\ffprobe.exe','tools\HLAE\HLAE.exe','tools\source2viewer\Source2Viewer-CLI.exe','web\index.html','web\yumiao.png','backend\app\main.py')) {
+foreach ($file in @('python\python.exe','media\bin\ffmpeg.exe','media\bin\ffprobe.exe','tools\HLAE\HLAE.exe','tools\source2viewer\Source2Viewer-CLI.exe','web\index.html','web\yumiao.png','backend\app\main.py','backend\app\ffmpeg_baseline.json')) {
     if (!(Test-Path -LiteralPath "$stage\$file")) {throw "Missing required file $file"}
+}
+$ffmpegBaseline = (Get-Content -LiteralPath "$stage\backend\app\ffmpeg_baseline.json" -Raw -Encoding UTF8 | ConvertFrom-Json).reference_version
+if (!$ffmpegBaseline) { throw 'Missing reference_version in ffmpeg_baseline.json' }
+foreach ($bin in @('ffmpeg.exe','ffprobe.exe')) {
+    $srcBin = Join-Path $root "media\bin\$bin"
+    $stageBin = Join-Path $stage "media\bin\$bin"
+    if ((Get-FileHash -LiteralPath $stageBin -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $srcBin -Algorithm SHA256).Hash) {
+        throw "Staged $bin hash mismatch against source"
+    }
+    $verOutput = @(& $stageBin -version 2>&1)
+    $verLine = if ($verOutput.Count -gt 0) { [string]$verOutput[0] } else { '' }
+    if ($LASTEXITCODE -ne 0 -or $verLine -notlike "*$ffmpegBaseline*") {
+        throw "Staged $bin version mismatch (exit=$LASTEXITCODE, expected $ffmpegBaseline): $verLine"
+    }
+    Write-Host "Verified $verLine"
 }
 foreach ($match in [regex]::Matches((Get-Content "$stage\web\index.html" -Raw),'\./assets/([^"]+)')) {
     if (!(Test-Path -LiteralPath "$stage\web\assets\$($match.Groups[1].Value)")) {throw 'Missing web resource'}
@@ -73,13 +88,89 @@ $setup=Join-Path $work $name
 & "$PSScriptRoot\build_wizard.ps1" -Engine "$work\Replay-Atelier-Engine-$version.exe" -Output $setup
 if ($SandboxTest) { $buildId | Set-Content "$work\isolated-$buildId.txt" }
 if (!$SandboxTest) {
-    Copy-Item -LiteralPath $setup -Destination $dist -Force
-    $setup=Join-Path $dist $name
-    $hash=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $name" | Set-Content -Encoding ascii "$dist\SHA256SUMS.txt"
-    if (!$KeepStage -and (Test-Path -LiteralPath $work)) {
-        Remove-Item -LiteralPath $work -Recurse -Force
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $distFull = [System.IO.Path]::GetFullPath($dist).TrimEnd('\')
+    function Move-DistItemToRecycleBin([string]$Path, [string]$Label) {
+        $full = [System.IO.Path]::GetFullPath($Path)
+        if (!$full.StartsWith("$distFull\", [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing to clean path outside dist: $full"
+        }
+        $item = Get-Item -LiteralPath $full -Force -ErrorAction Stop
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            Write-Warning "Skipping reparse point during cleanup: $full"
+            return [int64]0
+        }
+        if ($item.PSIsContainer) {
+            $bytes = [int64]((Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum)
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($full, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        } else {
+            $bytes = [int64]$item.Length
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($full, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        }
+        Write-Host ("Recycled [{0}] {1} ({2:N2} MB)" -f $Label, $item.Name, ($bytes / 1MB))
+        return $bytes
     }
+
+    $builtItem = Get-Item -LiteralPath $setup -Force
+    $builtSize = [int64]$builtItem.Length
+    $builtHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($builtItem.VersionInfo.FileVersion -ne $numericVersion) {
+        throw "Built installer version mismatch: $($builtItem.VersionInfo.FileVersion)"
+    }
+
+    $finalSetup = Join-Path $dist $name
+    $tempSetup = Join-Path $dist "$name.tmp-$buildId"
+    try {
+        Copy-Item -LiteralPath $setup -Destination $tempSetup -Force
+        $tempItem = Get-Item -LiteralPath $tempSetup -Force
+        $tempHash = (Get-FileHash -LiteralPath $tempSetup -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ([int64]$tempItem.Length -ne $builtSize -or $tempHash -ne $builtHash -or $tempItem.VersionInfo.FileVersion -ne $numericVersion) {
+            throw 'Copied installer verification failed'
+        }
+    } catch {
+        if (Test-Path -LiteralPath $tempSetup) { Remove-Item -LiteralPath $tempSetup -Force }
+        throw
+    }
+
+    $cleanedCount = 0
+    $cleanedBytes = [int64]0
+    if (Test-Path -LiteralPath $finalSetup -PathType Leaf) {
+        $cleanedBytes += Move-DistItemToRecycleBin -Path $finalSetup -Label 'superseded-installer'
+        $cleanedCount++
+    }
+    Move-Item -LiteralPath $tempSetup -Destination $finalSetup -Force
+    $setup = $finalSetup
+    $finalItem = Get-Item -LiteralPath $setup -Force
+    $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ([int64]$finalItem.Length -ne $builtSize -or $hash -ne $builtHash) {
+        throw 'Final installer verification failed after swap'
+    }
+    "$hash  $name" | Set-Content -Encoding ascii "$dist\SHA256SUMS.txt"
+    $sumLine = (Get-Content -LiteralPath "$dist\SHA256SUMS.txt" -Raw).Trim()
+    if ($sumLine -cne "$hash  $name") {
+        throw "SHA256SUMS.txt verification failed: $sumLine"
+    }
+
+    # Cleanup runs only after the new installer and SHA256SUMS.txt are verified.
+    if (!$KeepStage -and (Test-Path -LiteralPath $work)) {
+        $cleanedBytes += Move-DistItemToRecycleBin -Path $work -Label 'build-staging'
+        $cleanedCount++
+    }
+    Get-ChildItem -LiteralPath $dist -Force | ForEach-Object {
+        if (!$_.PSIsContainer -and $_.Name -cne $name -and $_.Name -match '^Replay-Atelier-Setup-[0-9]+\.[0-9]+\.[0-9]+\.exe$') {
+            $cleanedBytes += Move-DistItemToRecycleBin -Path $_.FullName -Label 'old-installer'
+            $cleanedCount++
+        } elseif ($_.PSIsContainer -and $_.FullName -ine $work -and $_.Name -match '^build-[0-9a-f]{32}$') {
+            $isolatedMarkers = @(Get-ChildItem -LiteralPath $_.FullName -Filter 'isolated-*.txt' -File -ErrorAction SilentlyContinue)
+            if ($isolatedMarkers.Count -eq 0) {
+                $cleanedBytes += Move-DistItemToRecycleBin -Path $_.FullName -Label 'orphan-staging'
+                $cleanedCount++
+            } else {
+                Write-Host "Retained sandbox build dir: $($_.Name)"
+            }
+        }
+    }
+    Write-Host ("Cleanup summary: recycled={0} items, freed={1:N2} MB" -f $cleanedCount, ($cleanedBytes / 1MB))
 }
 Write-Host "Built $setup"
 

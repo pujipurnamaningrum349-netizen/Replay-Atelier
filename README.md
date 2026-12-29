@@ -15,6 +15,14 @@
 3. 打开「上手指南」检查录制环境。游戏装在其他 Steam 库时，在设置里选择实际的 `game\bin\win64\cs2.exe`。
 4. 已安装的用户可以在左下角点击「检查更新」。如果旧版下载停在 0%，可手动下载新版并选回**原安装目录**覆盖安装。升级时会保留 `local-data`，重要 Demo 和成片建议另行备份。
 
+### 老版本能看到新版，点击下载却提示无法核验
+
+GitHub 的接口可能暂时限制同一网络出口的请求。2.9.8 及更早版本此时仍能看到新版，但会在启动下载前停止。无需卸载、清空数据或填写 GitHub 令牌。
+
+1. 打开 [最新发布页](https://github.com/pujipurnamaningrum349-netizen/Replay-Atelier/releases/latest)，下载官方安装包 `Replay-Atelier-Setup-版本号.exe`（需要手动核验时同时下载同页的 `SHA256SUMS.txt`）。
+2. 等待录制和回放结束，退出回放工坊，运行安装包并选择原安装目录。
+3. 重新打开「检查更新」，确认已升级到最新版，再查看 Demo 库和已生成的素材。
+
 <details>
 <summary>查看安装向导和更新提示示例</summary>
 
@@ -157,6 +165,7 @@ HLAE 的「全后台」会尝试静音 Windows 中的 CS2 播放会话，内录�
 ```powershell
 $env:CS2_INSIGHT_DATA_DIR = Join-Path $env:TEMP ("atelier-test-" + [guid]::NewGuid())
 .\python\python.exe -B docs\test_local_update.py
+.\python\python.exe -B docs\test_update_fallback.py
 .\python\python.exe -B docs\test_queue_compat.py
 .\python\python.exe -B docs\test_mapfx.py
 node --test pov/radar.test.cjs
